@@ -67,6 +67,8 @@ const MOUTH_SOFT := 6.0
 const RAMP_LENGTH := 22.0
 const RAMP_SLOPE := 0.6
 const CAVE_MAX_RISE := 45.0
+# Restos de nave que quedan de los 12 objetivos (ver _keep_wrecks).
+const WRECKS_KEPT := 6
 const SITE_FLAT := {"nave": 3.0, "crater": 4.0}
 # Biomas: grandes zonas por ruido de baja frecuencia. Desde BIOME_START metros
 # del centro empiezan a mezclarse con la llanura de polvo (el bioma inicial,
@@ -643,6 +645,38 @@ func _assign_sites() -> void:
 		if site.is_empty():
 			continue
 		_sites[_chunk_key(site["pos"].x, site["pos"].z)] = site
+	_keep_wrecks()
+
+
+## Los 12 objetivos de resto se generan y colocan siempre igual (si se
+## quitaran de la lista cambiaría el consumo del generador al azar y se
+## moverían las cuevas y los cráteres que vienen después); aquí se descartan
+## los que sobran, se reparten los que quedan por la estela y se giran con la
+## X en su dirección. "wreck" es el puesto: 0 el más lejano de la nave.
+func _keep_wrecks() -> void:
+	var ship: Vector2 = layout.SHIP
+	var found := []
+	for key in _sites:
+		var site: Dictionary = _sites[key]
+		if site["type"] == "nave" and site["kind"] == "resto":
+			found.append(key)
+	found.sort_custom(func(a, b): return Vector2(_sites[a]["pos"].x, _sites[a]["pos"].z).distance_to(ship) < Vector2(_sites[b]["pos"].x, _sites[b]["pos"].z).distance_to(ship))
+	var kept := []
+	if found.size() <= WRECKS_KEPT:
+		kept = found.duplicate()
+	else:
+		for n in WRECKS_KEPT:
+			kept.append(found[int((n + 0.5) * found.size() / WRECKS_KEPT)])
+	for key in found:
+		if not key in kept:
+			_sites.erase(key)
+	var trail: Vector2 = (layout.SHIP_TRAIL_END - ship).normalized()
+	var along := atan2(-trail.y, trail.x)
+	for n in kept.size():
+		var site: Dictionary = _sites[kept[n]]
+		site["wreck"] = kept.size() - 1 - n
+		# Giro de antes (0 a TAU) convertido en +-30 grados alrededor de la estela.
+		site["rot"] = along + (float(site["rot"]) / TAU - 0.5) * PI / 3.0
 
 
 func _find_site(target: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
@@ -846,7 +880,7 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i) -> void:
 			if site.get("big", false):
 				node = Sites.main_ship(world, site["pos"], site["rot"], chunk["center"], id, rng)
 			else:
-				node = Sites.wreck(world, site["pos"], site["rot"], chunk["center"], id, rng)
+				node = Sites.wreck(world, site["pos"], site["rot"], chunk["center"], id, rng, int(site.get("wreck", 0)))
 		"crater":
 			node = Sites.crater(world, site["pos"], site["rot"], chunk["center"], _boulder_mesh, rng)
 	detail.add_child(node)

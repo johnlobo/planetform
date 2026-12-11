@@ -1,12 +1,13 @@
 extends RefCounted
 ## Sitios recónditos del mapa, lejos de la base: cuevas con titanio y cuarzo,
-## restos de naves con cajas de suministros y cráteres con un meteorito de
+## restos de naves (kit de piezas en wreck_kit.gd) con cajas de suministros y cráteres con un meteorito de
 ## iridio. El terreno es una sola superficie de alturas y no puede tener
 ## huecos, así que las cuevas son una sala de roca gruesa metida en la ladera
 ## de una montaña, con un túnel de entrada: el terreno excava el suelo y la
 ## rampa (Terrain._carve).
 
 const LootCrate := preload("res://scripts/loot_crate.gd")
+const WreckKit := preload("res://scripts/wreck_kit.gd")
 
 const CAVE_RADIUS := 11.0 # radio y alto de referencia: cada cueva elige los suyos (cave_dims)
 const CAVE_HEIGHT := 7.0
@@ -302,61 +303,10 @@ static func _frame_rocks(world: Node3D, root: Node3D, boulder: Mesh, pos: Vector
 		root.add_child(body)
 
 
-## Restos de una nave estrellada, medio enterrados, con una caja al lado.
-static func wreck(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: String, rng: RandomNumberGenerator) -> Node3D:
-	var root := StaticBody3D.new()
-	root.position = pos - center
-	root.rotation.y = rot
-	var hull := _material(Color(0.72, 0.74, 0.77), 0.4)
-	var burnt := _material(Color(0.18, 0.18, 0.2), 0.2)
-	var stripe := _material(Color(0.95, 0.55, 0.15), 0.1)
-	var tilt := rng.randf_range(8.0, 16.0)
-	# El casco, tumbado a lo largo de X y algo inclinado, con el morro enterrado.
-	var body := Node3D.new()
-	body.rotation_degrees = Vector3(0, 0, -tilt)
-	body.position.y = 0.6
-	root.add_child(body)
-	var tube := CylinderMesh.new()
-	tube.top_radius = 1.4
-	tube.bottom_radius = 1.5
-	tube.height = 8.0
-	tube.radial_segments = 8
-	tube.rings = 1
-	_part(body, tube, Vector3.ZERO, hull, Vector3(0, 0, 90))
-	var nose := CylinderMesh.new()
-	nose.top_radius = 0.2
-	nose.bottom_radius = 1.4
-	nose.height = 2.5
-	nose.radial_segments = 8
-	_part(body, nose, Vector3(-5.2, 0, 0), burnt, Vector3(0, 0, 90))
-	var band := CylinderMesh.new()
-	band.top_radius = 1.52
-	band.bottom_radius = 1.52
-	band.height = 0.5
-	band.radial_segments = 8
-	_part(body, band, Vector3(1.5, 0, 0), stripe, Vector3(0, 0, 90))
-	# Ala rota y aleta trasera.
-	var wing := BoxMesh.new()
-	wing.size = Vector3(2.6, 0.15, 4.5)
-	_part(body, wing, Vector3(1.0, -0.4, 2.6), hull, Vector3(0, 12, -8))
-	var fin := BoxMesh.new()
-	fin.size = Vector3(1.8, 1.8, 0.15)
-	_part(body, fin, Vector3(3.4, 1.6, 0), burnt, Vector3(0, 0, 20))
-	for n in 4:
-		var scrap := BoxMesh.new()
-		scrap.size = Vector3(rng.randf_range(0.4, 1.2), 0.1, rng.randf_range(0.3, 0.9))
-		var spot := Vector3(rng.randf_range(-4.0, 4.0), 0, rng.randf_range(-4.5, -2.0))
-		var y: float = world.surface_height(pos.x + spot.rotated(Vector3.UP, rot).x, pos.z + spot.rotated(Vector3.UP, rot).z) - pos.y
-		_part(root, scrap, spot + Vector3(0, y + 0.05, 0), hull if n % 2 == 0 else burnt, Vector3(rng.randf_range(-10, 10), rng.randf_range(0, 180), 0))
-	var box := BoxShape3D.new()
-	box.size = Vector3(8.0, 2.8, 2.8)
-	var collision := CollisionShape3D.new()
-	collision.shape = box
-	collision.position = body.position
-	collision.rotation = body.rotation
-	root.add_child(collision)
-	_crate(world, root, id, Vector3(0.5, 0, 2.8), pos, Basis(Vector3.UP, rot))
-	return root
+## Resto de la nave estrellada: una pieza del kit (según su puesto en la
+## estela, 0 el más lejano de la nave y 5 el más cercano) con chatarra y cajas.
+static func wreck(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: String, rng: RandomNumberGenerator, rank := 0) -> Node3D:
+	return WreckKit.build(world, rank, pos, rot, center, id, rng)
 
 
 ## La nave principal, tumbada en la llanura: un casco enorme que se ve de lejos

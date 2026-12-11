@@ -644,6 +644,8 @@ func _adjacent(a: Module, b: Module) -> bool:
 func dismantle_info(target: Object) -> Dictionary:
 	if target is Node and target.has_meta("capsule"):
 		return {"name": "Cápsula", "node": null, "reason": "es tu cápsula"}
+	if target is Node and target.has_meta("scrap"):
+		return {"name": target.label, "node": target, "refund": target.reward}
 	if target is Machine and (target as Machine).is_fixed():
 		return {"name": Game.RECIPES[(target as Machine).kind]["name"], "node": null, "reason": "es parte de tu cápsula"}
 	if target is Machine:
@@ -728,6 +730,9 @@ func dismantle(target: Object) -> bool:
 		Game.refund(rover.items())
 		Game.vehicles.erase(rover.data)
 		rover.queue_free()
+	elif node.has_meta("scrap"):
+		Game.salvage(String(node.get_meta("scrap")))
+		node.queue_free()
 	elif node is Module:
 		_remove_module(node as Module)
 	elif target.has_meta("ladder"):
