@@ -10,6 +10,7 @@ extends Node3D
 
 const ResourceNode := preload("res://scripts/resource_node.gd")
 const Sites := preload("res://scripts/sites.gd")
+const Layout := preload("res://scripts/world_layout.gd")
 
 const WORLD_SIZE := 2000.0
 const CHUNK := 100.0
@@ -119,12 +120,11 @@ var plants_visible := false:
 var noise := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
-var _ranges := FastNoiseLite.new()
 var _forest := FastNoiseLite.new()
-var _biome_a := FastNoiseLite.new()
-var _biome_b := FastNoiseLite.new()
 var _plateau := FastNoiseLite.new()
 ## Semilla de la partida (Game.world_seed): 0 es el mapa de siempre.
+# Mapa maestro: regiones, cordilleras, ríos, lago y salar.
+var layout := Layout.new()
 var world_seed := 0
 # Por trozo (Vector2i): {"center", "far", "detail", "shape", "trees", "ice",
 # "site", "stage", "work", "load_ms"}. "site" es el sitio recóndito del trozo
@@ -160,14 +160,8 @@ func _init() -> void:
 	_ridges.frequency = 0.004
 	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_ridges.fractal_octaves = 4
-	_ranges.seed = 5
-	_ranges.frequency = 0.0015
 	_forest.seed = 13
 	_forest.frequency = 0.01
-	_biome_a.seed = 14
-	_biome_a.frequency = 0.0009
-	_biome_b.seed = 9
-	_biome_b.frequency = 0.0009
 	_plateau.seed = 41
 	_plateau.frequency = 0.012
 	_apply_seed()
@@ -176,7 +170,7 @@ func _init() -> void:
 ## Cambia las semillas de todos los ruidos según world_seed. Con 0 quedan las
 ## de siempre, así que las partidas viejas tienen el mismo mapa.
 func _apply_seed() -> void:
-	var bases := {noise: 7, _hills: 11, _ridges: 3, _ranges: 5, _forest: 13, _biome_a: 14, _biome_b: 9, _plateau: 41}
+	var bases := {noise: 7, _hills: 11, _ridges: 3, _forest: 13, _plateau: 41}
 	for n in bases:
 		n.seed = int(bases[n]) + world_seed * 101
 
@@ -327,11 +321,20 @@ func _rebuild_block(block: Dictionary) -> void:
 
 func _noise_height(x: float, z: float, weights: Variant = null) -> float:
 	var h := _base_height(x, z)
-	if Vector2(x, z).length() < BIOME_START:
+	var d := Vector2(x, z).length()
+	if d <= MOUNTAIN_START:
 		return h
-	var basalt: float = (weights if weights != null else _biome_weights(x, z))[3]
-	if basalt > 0.0:
-		h += basalt * PLATEAU_HEIGHT * smoothstep(PLATEAU_FROM, PLATEAU_TO, _plateau.get_noise_2d(x, z))
+	if d >= BIOME_START:
+		var basalt: float = (weights if weights != null else _biome_weights(x, z))[3]
+		if basalt > 0.0:
+			h += basalt * PLATEAU_HEIGHT * smoothstep(PLATEAU_FROM, PLATEAU_TO, _plateau.get_noise_2d(x, z))
+	# Valles de los ríos, lago y salar (aplanan) y cauces (excavan).
+	var l := layout.s
+	var at := Layout.C_COUNT
+	if l[at + Layout.F_FLAT] > 0.0:
+		h = lerpf(h, l[at + Layout.F_FLAT_L], l[at + Layout.F_FLAT])
+	if l[at + Layout.F_CUT] > 0.0:
+		h = lerpf(h, minf(h, l[at + Layout.F_CUT_L]), l[at + Layout.F_CUT])
 	return h
 
 
@@ -341,11 +344,10 @@ func _biome_weights(x: float, z: float) -> Array:
 	var far := smoothstep(BIOME_START, BIOME_FULL, Vector2(x, z).length())
 	if far <= 0.0:
 		return [1.0, 0.0, 0.0, 0.0]
-	var a := smoothstep(-BIOME_BLEND, BIOME_BLEND, _biome_a.get_noise_2d(x, z))
-	var b := smoothstep(-BIOME_BLEND, BIOME_BLEND, _biome_b.get_noise_2d(x, z))
-	var rust := a * b * far
-	var basalt := a * (1.0 - b) * far
-	var ice := (1.0 - a) * b * far
+	layout.sample(x, z)
+	var rust: float = layout.s[Layout.C_RUST] * far
+	var ice: float = layout.s[Layout.C_ICE] * far
+	var basalt: float = layout.s[Layout.C_BASALT] * far
 	return [1.0 - rust - basalt - ice, rust, ice, basalt]
 
 
@@ -389,18 +391,23 @@ func biome_map(size: int) -> Image:
 	return image
 
 
+## Altura sin biomas ni sitios: ruido de detalle más el mapa maestro (cordilleras,
+## volcán, cuenca, polo). Hasta MOUNTAIN_START del centro es solo el ruido.
 func _base_height(x: float, z: float) -> float:
 	var h := noise.get_noise_2d(x, z) * HEIGHT
 	var wild := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, Vector2(x, z).length())
-	if wild <= 0.0:
+	if Vector2(x, z).length() <= MOUNTAIN_START:
 		return h
+	layout.sample(x, z)
 	var hills := (_hills.get_noise_2d(x, z) * 0.5 + 0.5) * HILL_HEIGHT
-	# Las cordilleras aparecen solo donde el ruido de escala grande lo dice; junto
-	# al borde siempre hay montañas, que hacen de muro.
+	# Junto al borde siempre hay montañas, que hacen de muro.
 	var edge := smoothstep(WORLD_SIZE / 2.0 - EDGE_WALL, WORLD_SIZE / 2.0 - 10.0, maxf(absf(x), absf(z)))
-	var ranges := maxf(smoothstep(-0.1, 0.35, _ranges.get_noise_2d(x, z)), edge)
-	var ridge := clampf((_ridges.get_noise_2d(x, z) + 0.8) / 1.8, 0.0, 1.0)
-	return h + wild * (hills + MOUNTAIN_HEIGHT * ranges * pow(ridge, 2.5)) + edge * EDGE_HEIGHT
+	var peak := maxf(layout.s[Layout.C_PEAK], edge * MOUNTAIN_HEIGHT)
+	h += wild * hills + layout.s[Layout.C_ADD] + edge * EDGE_HEIGHT
+	if peak > 0.0:
+		var ridge := clampf((_ridges.get_noise_2d(x, z) + 0.8) / 1.8, 0.0, 1.0)
+		h += peak * (0.3 + 0.7 * pow(ridge, 1.5))
+	return h
 
 
 func _process(delta: float) -> void:
@@ -997,7 +1004,7 @@ func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array)
 	var mid := (a + b + c) / 3.0
 	var flat := absf(normal.y)
 	var jitter := _hash(mid.x, mid.z) * 0.1 - 0.05
-	if mid.y > SNOW_HEIGHT and flat > 0.6:
+	if mid.y > SNOW_HEIGHT and flat > 0.6 and float(weights[3]) < 0.5:
 		var s := 0.9 + jitter
 		return Color(s, s + 0.02, s + 0.06, 0.0)
 	if flat < ROCK_SLOPE or mid.y > ROCK_HEIGHT:
