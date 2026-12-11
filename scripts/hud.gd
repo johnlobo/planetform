@@ -682,7 +682,7 @@ func _equipment_slots() -> Array:
 				"caption": ("Encendida" if Game.flashlight_on else "Apagada") if Game.has_flashlight else "Linterna", "toggle": true},
 		{"icon": String(drill["id"]) if drill["id"] != "" else "taladro", "name": "Recolector", "owned": true,
 				"pos": Vector2(right, 100), "to": Vector2(212, 150),
-				"effect": "%s: vacía un depósito en %.2f s y recoges x%d" % [drill["name"], drill["time"], drill["yield"]],
+				"effect": "%s: vacía un depósito en %.2f s%s" % [drill["name"], drill["time"], _yield_note(drill)],
 				"caption": drill["name"]},
 		{"icon": "herramienta_construccion", "name": "Construcción", "owned": Game.has_build_tool, "pos": Vector2(right, 186),
 				"to": Vector2(110, 262), "effect": "Modo Construir (2)", "caption": "Construcción"},
@@ -1099,7 +1099,7 @@ func _tooltip(id: String) -> String:
 	match id:
 		"taladro", "taladro_termico", "taladro_plasma":
 			var drill: Dictionary = Game.DRILLS[Game.drill_index(id)]
-			tip += "\nVacía un depósito en %.2f s (ahora %.2f s) y recoges x%d" % [drill["time"], Game.drill()["time"], drill["yield"]]
+			tip += "\nVacía un depósito en %.2f s (ahora %.2f s)%s" % [drill["time"], Game.drill()["time"], _yield_note(drill)]
 			var before := Game.drill_index(id) - 1
 			if Game.drill_level < before:
 				tip += "\nAntes necesitas el %s" % Game.DRILLS[before]["name"]
@@ -1428,3 +1428,11 @@ func _move_items(id: String, amount: int, storing: bool) -> void:
 func _show_message(text: String) -> void:
 	message_label.text = text
 	message_timer = MESSAGE_TIME
+
+
+## Aviso extra del taladro con rendimiento mayor que 1 (plasma).
+func _yield_note(drill: Dictionary) -> String:
+	var rate := float(drill["yield"])
+	if rate <= 1.0:
+		return ""
+	return " y un %d %% de probabilidad de 1 unidad extra" % roundi((rate - floorf(rate)) * 100.0)

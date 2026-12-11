@@ -245,7 +245,7 @@ func _update_mining(delta: float) -> void:
 		return
 	Game.mine_progress = 0.0
 	# Lo que no cabe se queda en el depósito.
-	var amount: int = target.harvest(int(drill["yield"]), Game.room_for(target.resource_type))
+	var amount: int = target.harvest(float(drill["yield"]), Game.room_for(target.resource_type))
 	if amount > 0:
 		Sfx.play("recoger", 0.05)
 		Game.tool_used.emit(ray.get_collision_point())
