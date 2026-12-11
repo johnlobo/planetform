@@ -348,6 +348,8 @@ var found: Array = []
 var fragments := {}
 # Cajas de suministros ya abiertas, por su id.
 var opened_crates: Array = []
+# Chatarra de los restos de naves ya desmontada, por su id.
+var salvaged: Array = []
 # true con el jugador dentro de una cueva: se ve todo más oscuro.
 var in_cave := false
 ## Semilla del mapa: 0 es el mapa de siempre (partidas viejas); negativa, aún
@@ -1228,6 +1230,12 @@ func unregister_machine(data: Dictionary) -> void:
 	planet_changed.emit()
 
 
+## Apunta una pieza de chatarra desmontada: no vuelve a aparecer.
+func salvage(id: String) -> void:
+	if not id in salvaged:
+		salvaged.append(id)
+
+
 ## Devuelve al inventario los materiales de lo que se desmonta.
 func refund(cost: Dictionary) -> void:
 	for res in cost:
@@ -1325,6 +1333,7 @@ func save_game() -> void:
 		"found": found,
 		"fragments": fragments,
 		"opened_crates": opened_crates,
+		"salvaged": salvaged,
 		"world_seed": world_seed,
 		"visited_sites": visited_sites,
 		"oxygen": oxygen,
@@ -1426,6 +1435,8 @@ func load_game() -> bool:
 				fragments[String(id)] = int(saved_fragments[id])
 	for id in data.get("opened_crates", []):
 		opened_crates.append(String(id))
+	for id in data.get("salvaged", []):
+		salvaged.append(String(id))
 	# Las partidas de antes del mapa por satélite tienen el mapa fijo (semilla 0).
 	world_seed = int(data.get("world_seed", 0))
 	for id in data.get("visited_sites", []):
@@ -1503,6 +1514,7 @@ func _reset_state() -> void:
 	found = []
 	fragments = {}
 	opened_crates = []
+	salvaged = []
 	world_seed = -1
 	visited_sites = []
 	biome = "polvo"
