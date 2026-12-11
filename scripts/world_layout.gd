@@ -271,7 +271,7 @@ func _paint_lake() -> void:
 
 
 func _paint_salt() -> void:
-	_paint_disc(SALT, SALT_RADIUS, SALT_RADIUS + 45.0, func(_d: float) -> float: return SALT_LEVEL)
+	_paint_disc(SALT, SALT_RADIUS, SALT_RADIUS + 90.0, func(_d: float) -> float: return SALT_LEVEL)
 
 
 # --- Consulta -------------------------------------------------------------

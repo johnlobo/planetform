@@ -48,7 +48,7 @@ const DRY_LEVEL := -0.7 # ni por debajo: el agua sube hasta -1 m
 const TREE_TRIES := 100 # sitios que se prueban por trozo
 const BOULDER_TRIES := 14
 const RESOURCES_PER_CHUNK := 6
-const SALT_PER_CHUNK := 14 # intentos de poner sal por trozo que toca el salar
+const SALT_PER_CHUNK := 40 # intentos de poner sal por trozo que toca el salar
 const ICE_SUMMIT := 12.0 # el hielo por encima no se funde
 # Sitios recónditos (scripts/sites.gd): como mucho uno por trozo, en los
 # lugares que marca el mapa maestro (WorldLayout.site_targets). Las cuevas
@@ -1077,7 +1077,7 @@ func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array)
 	var salt := layout.salt_amount(mid.x, mid.z) if float(weights[1]) > 0.0 else 0.0
 	if salt > 0.0:
 		# Salar: blanco, sin teñir con el color de la etapa.
-		var white := 0.88 + jitter
+		var white := 0.55 + jitter
 		return Color(lerpf(v, white, salt), lerpf(v, white, salt), lerpf(v, white * 0.98, salt), 1.0 - salt)
 	var ground := _blend(GROUND_TINT, weights)
 	# Donde no manda la llanura, el color de la etapa pesa menos.
