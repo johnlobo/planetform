@@ -58,82 +58,82 @@ const ADVANCED_DRILL := {"titanio": 1, "cuarzo": 1, "iridio": 2}
 const RECIPES := {
 	# Las dos herramientas con las que se construye y se desmonta: se aterriza
 	# solo con el recolector.
-	"herramienta_construccion": {"name": "Herramienta de construcción", "cost": {"hierro": 3, "silicio": 2}, "kind": "tool", "stage": 0},
-	"herramienta_desmontaje": {"name": "Herramienta de desmontaje", "cost": {"hierro": 2, "silicio": 1}, "kind": "tool", "stage": 0},
+	"herramienta_construccion": {"name": "Herramienta de construcción", "cost": {"hierro": 2, "silicio": 1}, "kind": "tool", "stage": 0},
+	"herramienta_desmontaje": {"name": "Herramienta de desmontaje", "cost": {"hierro": 1, "silicio": 1}, "kind": "tool", "stage": 0},
 	# Fabricador: el de la cápsula ya está; este es para fabricar lejos de ella.
-	"fabricador": {"name": "Fabricador", "cost": {"hierro": 4, "silicio": 2, "cobre": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
+	"fabricador": {"name": "Fabricador", "cost": {"hierro": 3, "silicio": 1, "cobre": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	# Almacén de pared de la cápsula: no se fabrica ni sale en ningún menú.
 	"almacen": {"name": "Almacén de pared", "cost": {}, "kind": "building", "stage": 0, "hidden": true},
 	# Taladros: cada uno sustituye al anterior y hace falta tener el anterior.
-	"taladro": {"name": "Taladro mejorado", "cost": {"hierro": 3, "silicio": 1}, "kind": "tool", "stage": 0},
-	"taladro_termico": {"name": "Taladro térmico", "cost": {"hierro": 4, "cobre": 3, "silicio": 2}, "kind": "tool", "stage": 2},
-	"taladro_plasma": {"name": "Taladro de plasma", "cost": {"hierro": 5, "cobre": 4, "silicio": 3, "agua": 2}, "kind": "tool", "stage": 3},
+	"taladro": {"name": "Taladro mejorado", "cost": {"hierro": 2, "silicio": 1}, "kind": "tool", "stage": 0},
+	"taladro_termico": {"name": "Taladro térmico", "cost": {"hierro": 3, "cobre": 2, "silicio": 1}, "kind": "tool", "stage": 2},
+	"taladro_plasma": {"name": "Taladro de plasma", "cost": {"hierro": 3, "cobre": 2, "silicio": 2, "agua": 2}, "kind": "tool", "stage": 3},
 	# Mochilas: cada una sustituye a la anterior y hace falta tener la anterior.
-	"mochila": {"name": "Mochila", "cost": {"hierro": 3, "silicio": 2}, "kind": "tool", "stage": 0},
-	"mochila_reforzada": {"name": "Mochila reforzada", "cost": {"hierro": 4, "cobre": 3, "silicio": 2}, "kind": "tool", "stage": 2},
+	"mochila": {"name": "Mochila", "cost": {"hierro": 2, "silicio": 1}, "kind": "tool", "stage": 0},
+	"mochila_reforzada": {"name": "Mochila reforzada", "cost": {"hierro": 3, "cobre": 2, "silicio": 1}, "kind": "tool", "stage": 2},
 	"mochila_aleacion": {"name": "Mochila de aleación", "cost": {"placa": 2, "circuito": 1}, "kind": "tool", "stage": 0, "unlock": {"found": "titanio"}},
-	"panel": {"name": "Panel solar", "cost": {"hierro": 2, "silicio": 2}, "kind": "building", "stage": 0, "tab": "tecnologia"},
-	"generador": {"name": "Generador de oxígeno", "cost": {"hierro": 3, "hielo": 2}, "kind": "building", "stage": 0, "tab": "terraformacion"},
-	"calentador": {"name": "Calentador", "cost": {"hierro": 4, "silicio": 1}, "kind": "building", "stage": 1, "tab": "terraformacion"},
-	"perforadora": {"name": "Perforadora de gases", "cost": {"hierro": 3, "silicio": 1, "hielo": 1}, "kind": "building", "stage": 0, "tab": "terraformacion"},
+	"panel": {"name": "Panel solar", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "tecnologia"},
+	"generador": {"name": "Generador de oxígeno", "cost": {"hierro": 2, "hielo": 1}, "kind": "building", "stage": 0, "tab": "terraformacion"},
+	"calentador": {"name": "Calentador", "cost": {"hierro": 2, "silicio": 1}, "kind": "building", "stage": 1, "tab": "terraformacion"},
+	"perforadora": {"name": "Perforadora de gases", "cost": {"hierro": 2, "hielo": 1}, "kind": "building", "stage": 0, "tab": "terraformacion"},
 	# Primera neblina: para salir a explorar lejos de la base.
-	"jetpack": {"name": "Propulsores", "cost": {"hierro": 4, "silicio": 2, "hielo": 2}, "kind": "tool", "stage": 1},
-	"rover": {"name": "Róver de exploración", "cost": {"hierro": 10, "silicio": 4}, "kind": "vehicle", "stage": 1, "tab": "tecnologia"},
-	"cargador": {"name": "Punto de recarga", "cost": {"hierro": 3, "silicio": 2}, "kind": "building", "stage": 1, "tab": "tecnologia"},
+	"jetpack": {"name": "Propulsores", "cost": {"hierro": 3, "silicio": 1, "hielo": 1}, "kind": "tool", "stage": 1},
+	"rover": {"name": "Róver de exploración", "cost": {"hierro": 6, "silicio": 3}, "kind": "vehicle", "stage": 1, "tab": "tecnologia"},
+	"cargador": {"name": "Punto de recarga", "cost": {"hierro": 2, "silicio": 1}, "kind": "building", "stage": 1, "tab": "tecnologia"},
 	"botella": {"name": "Botella de oxígeno", "cost": {"hielo": 1}, "kind": "consumable", "stage": 0},
 	# Para ver dentro de las cuevas: se enciende y apaga con L.
-	"linterna": {"name": "Linterna", "cost": {"hierro": 2, "cobre": 1}, "kind": "tool", "stage": 0},
+	"linterna": {"name": "Linterna", "cost": {"hierro": 1, "cobre": 1}, "kind": "tool", "stage": 0},
 	# Componentes de las tecnologías avanzadas.
-	"placa": {"name": "Placa de aleación", "cost": {"titanio": 2, "hierro": 1}, "kind": "consumable", "stage": 0, "unlock": {"found": "titanio"}},
+	"placa": {"name": "Placa de aleación", "cost": {"titanio": 1, "hierro": 1}, "kind": "consumable", "stage": 0, "unlock": {"found": "titanio"}},
 	"circuito": {"name": "Circuito", "cost": {"cuarzo": 1, "cobre": 1, "silicio": 1}, "kind": "consumable", "stage": 0, "unlock": {"found": "cuarzo"}},
 	# Deshielo
-	"tanque": {"name": "Tanque de oxígeno", "cost": {"hierro": 2, "cobre": 2}, "kind": "tool", "stage": 2},
-	"turbina": {"name": "Turbina eólica", "cost": {"hierro": 3, "cobre": 2}, "kind": "building", "stage": 2, "tab": "tecnologia"},
-	"generador_avanzado": {"name": "Generador avanzado", "cost": {"hierro": 4, "cobre": 3, "hielo": 3}, "kind": "building", "stage": 2, "tab": "terraformacion"},
-	"calentador_avanzado": {"name": "Calentador avanzado", "cost": {"hierro": 4, "cobre": 3, "sal": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
-	"compresor": {"name": "Compresor atmosférico", "cost": {"hierro": 4, "cobre": 3, "silicio": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
+	"tanque": {"name": "Tanque de oxígeno", "cost": {"hierro": 2, "cobre": 1}, "kind": "tool", "stage": 2},
+	"turbina": {"name": "Turbina eólica", "cost": {"hierro": 2, "cobre": 1}, "kind": "building", "stage": 2, "tab": "tecnologia"},
+	"generador_avanzado": {"name": "Generador avanzado", "cost": {"hierro": 3, "cobre": 2, "hielo": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
+	"calentador_avanzado": {"name": "Calentador avanzado", "cost": {"hierro": 3, "cobre": 2, "sal": 1}, "kind": "building", "stage": 2, "tab": "terraformacion"},
+	"compresor": {"name": "Compresor atmosférico", "cost": {"hierro": 3, "cobre": 2, "silicio": 1}, "kind": "building", "stage": 2, "tab": "terraformacion"},
 	"semillas": {"name": "Semillas de musgo", "cost": {"agua": 1, "silicio": 1}, "kind": "consumable", "stage": 2},
 	"racion": {"name": "Ración de emergencia", "cost": {"verdura": 2, "sal": 1}, "kind": "consumable", "stage": 2},
 	"guiso": {"name": "Guiso", "cost": {"verdura": 3, "agua": 1}, "kind": "consumable", "stage": 2},
 	"musgo": {"name": "Musgo", "cost": {"semillas": 1}, "kind": "building", "stage": 2, "tab": "terraformacion"},
-	"bomba": {"name": "Bomba de agua", "cost": {"hierro": 3, "cobre": 2}, "kind": "building", "stage": 2, "tab": "tecnologia"},
+	"bomba": {"name": "Bomba de agua", "cost": {"hierro": 2, "cobre": 1}, "kind": "building", "stage": 2, "tab": "tecnologia"},
 	"cultivo": {"name": "Bancal de cultivo", "cost": {"hierro": 2, "agua": 3, "semillas": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
-	"drones": {"name": "Estación de drones", "cost": {"hierro": 6, "cobre": 4, "silicio": 3}, "kind": "building", "stage": 2, "tab": "tecnologia"},
+	"drones": {"name": "Estación de drones", "cost": {"hierro": 4, "cobre": 2, "silicio": 2}, "kind": "building", "stage": 2, "tab": "tecnologia"},
 	# Lluvias
-	"colector": {"name": "Colector de lluvia", "cost": {"hierro": 2, "silicio": 2}, "kind": "building", "stage": 3, "tab": "tecnologia"},
+	"colector": {"name": "Colector de lluvia", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 3, "tab": "tecnologia"},
 	"arbol": {"name": "Plantón de árbol", "cost": {"semillas": 2, "agua": 2}, "kind": "building", "stage": 3, "tab": "terraformacion"},
-	"insectos": {"name": "Criadero de insectos", "cost": {"hierro": 3, "cobre": 2, "verdura": 2}, "kind": "building", "stage": 3, "tab": "terraformacion"},
+	"insectos": {"name": "Criadero de insectos", "cost": {"hierro": 2, "cobre": 1, "verdura": 2}, "kind": "building", "stage": 3, "tab": "terraformacion"},
 	# Base: módulos que encajan entre sí y piezas para sus paredes.
-	"modulo": {"name": "Módulo de hábitat", "cost": {"hierro": 6, "silicio": 2}, "kind": "module", "stage": 0, "tab": "construccion"},
-	"pasillo": {"name": "Pasillo recto", "cost": {"hierro": 3, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
-	"pasillo_l": {"name": "Pasillo en L", "cost": {"hierro": 4, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
-	"pasillo_t": {"name": "Pasillo en T", "cost": {"hierro": 4, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
-	"puerta": {"name": "Puerta", "cost": {"hierro": 2}, "kind": "fitting", "stage": 0, "tab": "construccion"},
-	"ventana": {"name": "Ventana", "cost": {"hierro": 1, "silicio": 2}, "kind": "fitting", "stage": 0, "tab": "construccion"},
+	"modulo": {"name": "Módulo de hábitat", "cost": {"hierro": 4, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
+	"pasillo": {"name": "Pasillo recto", "cost": {"hierro": 2, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
+	"pasillo_l": {"name": "Pasillo en L", "cost": {"hierro": 3, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
+	"pasillo_t": {"name": "Pasillo en T", "cost": {"hierro": 3, "silicio": 1}, "kind": "module", "stage": 0, "tab": "construccion"},
+	"puerta": {"name": "Puerta", "cost": {"hierro": 1}, "kind": "fitting", "stage": 0, "tab": "construccion"},
+	"ventana": {"name": "Ventana", "cost": {"hierro": 1, "silicio": 1}, "kind": "fitting", "stage": 0, "tab": "construccion"},
 	# Va en una esquina del módulo y abre una trampilla al techo o a la planta de arriba.
-	"escalera": {"name": "Escalera", "cost": {"hierro": 2}, "kind": "fitting", "stage": 0, "tab": "construccion"},
-	"taquilla": {"name": "Taquilla", "cost": {"hierro": 3}, "kind": "building", "stage": 0, "tab": "construccion"},
-	"cama": {"name": "Cama", "cost": {"hierro": 3}, "kind": "building", "stage": 0, "tab": "construccion"},
+	"escalera": {"name": "Escalera", "cost": {"hierro": 1}, "kind": "fitting", "stage": 0, "tab": "construccion"},
+	"taquilla": {"name": "Taquilla", "cost": {"hierro": 2}, "kind": "building", "stage": 0, "tab": "construccion"},
+	"cama": {"name": "Cama", "cost": {"hierro": 2}, "kind": "building", "stage": 0, "tab": "construccion"},
 	"farola": {"name": "Farola", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	# Primera neblina: automatización y energía para la noche.
-	"extractor": {"name": "Extractor automático", "cost": {"hierro": 5, "silicio": 2}, "kind": "building", "stage": 1, "tab": "tecnologia"},
-	"bateria": {"name": "Batería", "cost": {"hierro": 3, "cobre": 3, "silicio": 1}, "kind": "building", "stage": 1, "tab": "tecnologia"},
+	"extractor": {"name": "Extractor automático", "cost": {"hierro": 3, "silicio": 1}, "kind": "building", "stage": 1, "tab": "tecnologia"},
+	"bateria": {"name": "Batería", "cost": {"hierro": 2, "cobre": 2, "silicio": 1}, "kind": "building", "stage": 1, "tab": "tecnologia"},
 	# Pantallas que muestran cómo va el planeta.
-	"pantalla": {"name": "Pantalla de terraformación", "cost": {"hierro": 2, "silicio": 2}, "kind": "building", "stage": 0, "tab": "construccion"},
+	"pantalla": {"name": "Pantalla de terraformación", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	"monitor_oxigeno": {"name": "Monitor de oxígeno", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	"monitor_calor": {"name": "Monitor de calor", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	"monitor_presion": {"name": "Monitor de presión", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	"monitor_biomasa": {"name": "Monitor de biomasa", "cost": {"hierro": 1, "silicio": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	# Donde se gastan los chips de datos para investigar tecnologías.
-	"terminal": {"name": "Terminal de investigación", "cost": {"hierro": 3, "silicio": 2, "cobre": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
+	"terminal": {"name": "Terminal de investigación", "cost": {"hierro": 2, "silicio": 1, "cobre": 1}, "kind": "building", "stage": 0, "tab": "construccion"},
 	# Tecnologías avanzadas: piden materiales de las cuevas y los cráteres.
-	"geotermico": {"name": "Generador geotérmico", "cost": {"hierro": 4, "placa": 2, "circuito": 2}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"chips": 2}},
+	"geotermico": {"name": "Generador geotérmico", "cost": {"hierro": 2, "placa": 2, "circuito": 2}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"chips": 2}},
 	# Conexión con satélites: da servicios, el primero el mapa (M).
-	"antena": {"name": "Enlace satelital", "cost": {"hierro": 2, "placa": 2, "circuito": 2}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"fragments": 3}},
-	"telepuerto": {"name": "Telepuerto", "cost": {"placa": 3, "circuito": 3, "iridio": 2}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"fragments": 3}},
-	"extractor_titanio": {"name": "Extractor de titanio", "cost": {"placa": 3, "circuito": 2}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"chips": 4}},
+	"antena": {"name": "Enlace satelital", "cost": {"hierro": 2, "placa": 1, "circuito": 1}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"fragments": 3}},
+	"telepuerto": {"name": "Telepuerto", "cost": {"placa": 2, "circuito": 2, "iridio": 1}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"fragments": 3}},
+	"extractor_titanio": {"name": "Extractor de titanio", "cost": {"placa": 2, "circuito": 1}, "kind": "building", "stage": 0, "tab": "tecnologia", "unlock": {"chips": 4}},
 	"liberador": {"name": "Liberador de gases de efecto invernadero", "cost": {"placa": 3, "circuito": 2}, "kind": "building", "stage": 0, "tab": "terraformacion", "unlock": {"index": 35.0}},
-	"torre": {"name": "Torre atmosférica", "cost": {"placa": 4, "circuito": 2, "iridio": 1}, "kind": "building", "stage": 0, "tab": "terraformacion", "unlock": {"fragments": 3}},
+	"torre": {"name": "Torre atmosférica", "cost": {"placa": 3, "circuito": 2, "iridio": 1}, "kind": "building", "stage": 0, "tab": "terraformacion", "unlock": {"fragments": 3}},
 	"arbol_modificado": {"name": "Árbol modificado", "cost": {"semillas": 2, "agua": 2, "circuito": 1}, "kind": "building", "stage": 3, "tab": "terraformacion", "unlock": {"chips": 3}},
 }
 
@@ -226,13 +226,13 @@ const FABRICATE_TIME := {"consumable": 1.0, "tool": 2.5}
 const TOOL_NAMES := {"recoger": "Recoger", "construir": "Construir", "desmontar": "Desmontar"}
 
 # Niveles del taladro de la herramienta. "time" son los segundos que hay que
-# mantener pulsado el ratón para vaciar un depósito, y "yield" por cuánto se
-# multiplica lo que tenía. El nivel 0 es el que se tiene al empezar.
+# mantener pulsado el ratón para vaciar un depósito, y "yield" las unidades que
+# da cada depósito (1,5 = una y un 50 % de probabilidad de una más). El nivel 0 es el que se tiene al empezar.
 const DRILLS := [
 	{"id": "", "name": "Taladro básico", "time": 1.0, "yield": 1, "color": Color(0.95, 0.55, 0.15)},
-	{"id": "taladro", "name": "Taladro mejorado", "time": 0.7, "yield": 2, "color": Color(0.75, 0.78, 0.82)},
-	{"id": "taladro_termico", "name": "Taladro térmico", "time": 0.45, "yield": 2, "color": Color(0.95, 0.3, 0.15)},
-	{"id": "taladro_plasma", "name": "Taladro de plasma", "time": 0.25, "yield": 3, "color": Color(0.55, 0.4, 1.0)},
+	{"id": "taladro", "name": "Taladro mejorado", "time": 0.7, "yield": 1, "color": Color(0.75, 0.78, 0.82)},
+	{"id": "taladro_termico", "name": "Taladro térmico", "time": 0.45, "yield": 1, "color": Color(0.95, 0.3, 0.15)},
+	{"id": "taladro_plasma", "name": "Taladro de plasma", "time": 0.25, "yield": 1.5, "color": Color(0.55, 0.4, 1.0)},
 ]
 
 # Mochila: casillas de hasta SLOT_SIZE unidades del mismo tipo. El nivel 0 es la
@@ -744,6 +744,13 @@ func slots_free() -> int:
 
 ## Cuántas unidades de "id" caben todavía: primero las casillas a medias de
 ## ese tipo y luego las libres.
+## Unidades que da un depósito con ese rendimiento: la parte entera más una
+## más con la probabilidad de la parte decimal.
+func roll_yield(rate: float) -> int:
+	var base := floori(rate)
+	return base + (1 if randf() < rate - base else 0)
+
+
 func room_for(id: String) -> int:
 	var free := slots_free()
 	if free < 0:
@@ -1118,7 +1125,7 @@ func _deliver(id: String) -> void:
 			elif drill_index(id) > 0:
 				drill_level = drill_index(id)
 				var drill: Dictionary = DRILLS[drill_level]
-				message.emit("%s: recoges x%d y %.1f veces más rápido." % [drill["name"], drill["yield"], float(DRILLS[0]["time"]) / float(drill["time"])])
+				message.emit("%s: recoges %.1f veces más rápido." % [drill["name"], float(DRILLS[0]["time"]) / float(drill["time"])])
 		"consumable":
 			inventory[id] = int(inventory.get(id, 0)) + 1
 			message.emit("Fabricado: %s." % String(RECIPES[id]["name"]).to_lower())

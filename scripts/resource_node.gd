@@ -3,7 +3,7 @@ extends StaticBody3D
 
 const RESPAWN_TIME := 60.0
 const ADVANCED_RESPAWN_TIME := 300.0 # los materiales avanzados tardan más
-const MAX_AMOUNT := 3
+const MAX_AMOUNT := 1
 
 var resource_type := "hierro"
 var amount := MAX_AMOUNT
@@ -32,7 +32,7 @@ func get_hint() -> String:
 	var need := required_drill()
 	if Game.drill_level < need:
 		return "%s · necesitas el %s" % [Game.RESOURCE_NAMES[resource_type], String(Game.DRILLS[need]["name"]).to_lower()]
-	return "%s (%d) · mantén clic para recoger" % [Game.RESOURCE_NAMES[resource_type], amount]
+	return "%s · mantén clic para recoger" % Game.RESOURCE_NAMES[resource_type]
 
 
 ## Nivel de taladro que hace falta para recogerlo (0 = cualquiera).
@@ -40,16 +40,15 @@ func required_drill() -> int:
 	return int(Game.ADVANCED_DRILL.get(resource_type, 0))
 
 
-## Vacía el depósito entero cuando se llena la barra de minar; el taladro
-## multiplica lo recogido. Si en la mochila solo caben "room" unidades, el
-## resto se queda en el depósito.
-func harvest(multiplier: int, room := 1 << 30) -> int:
-	if amount <= 0:
+## Vacía el depósito entero cuando se llena la barra de minar. "yield_rate"
+## es lo que da cada depósito (1 = una unidad; 1,5 = una y un 50 % de
+## probabilidad de una más). Si en la mochila no cabe, el depósito se queda.
+func harvest(yield_rate: float, room := 1 << 30) -> int:
+	if amount <= 0 or room <= 0:
 		return 0
-	var taken := mini(amount * multiplier, room)
-	amount -= ceili(taken / float(multiplier))
-	if amount <= 0:
-		_deplete()
+	var taken := mini(Game.roll_yield(yield_rate), room)
+	amount = 0
+	_deplete()
 	return taken
 
 

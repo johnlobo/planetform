@@ -11,6 +11,6 @@ func get_hint() -> String:
 	return "Agua · mantén clic para recoger"
 
 
-# El taladro multiplica lo recogido, como en los depósitos.
-func harvest(multiplier: int, room := 1 << 30) -> int:
-	return mini(AMOUNT * multiplier, room)
+# El rendimiento del taladro se aplica como en los depósitos.
+func harvest(yield_rate: float, room := 1 << 30) -> int:
+	return mini(AMOUNT * Game.roll_yield(yield_rate), room)
