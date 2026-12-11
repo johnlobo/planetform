@@ -58,8 +58,11 @@ const SITE_SEARCH := 150.0 # metros a la redonda donde se busca sitio para cada 
 const BIG_SHIP_RADIUS := 26.0
 # La montaña sube detrás de la cueva entre CAVE_RISE y CAVE_MAX_RISE metros.
 const CAVE_RISE := 4.0
-# La loma que tapa la bóveda por fuera llega a su altura a este tanto de su radio.
-const MOUND_SCALE := 1.5
+# La loma que tapa la bóveda por fuera baja hasta el terreno en estos metros
+# (cuanto más, más suave la pendiente).
+const MOUND_FALL := 14.0
+# Anchura de la transición del pasillo de la boca a la loma.
+const MOUTH_SOFT := 6.0
 # Rampa de la entrada: metros de largo desde la boca y pendiente (unos 30 grados).
 const RAMP_LENGTH := 22.0
 const RAMP_SLOPE := 0.6
@@ -738,12 +741,14 @@ func _cave_site(x: float, z: float) -> Dictionary:
 		return {}
 	var rot := atan2(downhill.x, downhill.y)
 	var basis := Basis(Vector3.UP, rot)
-	var r := Sites.CAVE_RADIUS
+	var dims := Sites.cave_dims(x, z, world_seed)
+	var r: float = dims["r"]
+	var elong: float = dims["elong"]
 	var at := func(local: Vector3) -> float:
 		var p := Vector3(x, 0, z) + basis * local
 		return _noise_height(p.x, p.z)
 	var floor_y: float = at.call(Vector3(0, 0, r * 0.9))
-	var back: float = at.call(Vector3(0, 0, -r))
+	var back: float = at.call(Vector3(0, 0, -r * elong))
 	if floor_y < DRY_LEVEL + 0.5 or back - floor_y < CAVE_RISE or back - floor_y > CAVE_MAX_RISE:
 		return {}
 	# A los lados el suelo no puede quedar por debajo del borde de la bóveda.
@@ -753,7 +758,7 @@ func _cave_site(x: float, z: float) -> Dictionary:
 	# Y al final de la rampa de la entrada tiene que llegar al suelo.
 	if at.call(Vector3(0, 0, r + RAMP_LENGTH)) < floor_y - RAMP_LENGTH * RAMP_SLOPE:
 		return {}
-	return {"pos": Vector3(x, floor_y - 0.2, z), "rot": rot}
+	return {"pos": Vector3(x, floor_y - 0.2, z), "rot": rot, "r": r, "h": dims["h"], "elong": elong}
 
 
 ## true si la diferencia de altura en un círculo de radio "radius" no pasa de "flat".
@@ -779,21 +784,28 @@ func _carve(x: float, z: float, h: float) -> float:
 	match String(site["type"]):
 		"cueva":
 			var local := Basis(Vector3.UP, -float(site["rot"])) * Vector3(x - pos.x, 0.0, z - pos.z)
-			var r := Sites.CAVE_RADIUS
-			var d := Vector2(local.x, local.z).length()
-			# Delante de la boca no hay montaña: queda un pasillo hasta fuera.
+			var r: float = site.get("r", Sites.CAVE_RADIUS)
+			var cave_h: float = site.get("h", Sites.CAVE_HEIGHT)
+			var elong: float = site.get("elong", 1.0)
+			var mouth := Sites.MOUTH_HALF * r / Sites.CAVE_RADIUS
+			# Distancia al centro con el fondo alargado.
+			var d := Vector2(local.x, local.z / (elong if local.z < 0.0 else 1.0)).length()
+			# Delante de la boca no hay montaña: queda un pasillo hasta fuera,
+			# con los lados suaves.
 			var front := 0.0
 			if local.z > 0.0:
-				front = 1.0 - smoothstep(Sites.MOUTH_HALF, Sites.MOUTH_HALF + 3.0, absf(local.x))
-			# Alrededor, una loma tan alta como la bóveda la tapa por fuera
-			# aunque la ladera sea suave; luego baja hasta el terreno.
-			# Sube poco a poco desde la bóveda para no meterse en ella.
-			var mound := pos.y + (Sites.CAVE_HEIGHT * 1.15 + 0.5) * smoothstep(r * 1.1, r * MOUND_SCALE, d)
-			mound = lerpf(mound, h, smoothstep(r * MOUND_SCALE, r * MOUND_SCALE + 10.0, d))
+				front = 1.0 - smoothstep(mouth, mouth + MOUTH_SOFT, absf(local.x))
+			# Alrededor, una loma tan alta como la bóveda de fuera la tapa
+			# aunque la ladera sea suave; luego baja poco a poco hasta el terreno.
+			# Delante, en el pasillo de la boca, solo hasta algo más allá de la sala
+			# (después empieza la rampa); a los lados, hasta pasada la roca.
+			var inner := lerpf(r + Sites.ROCK * 0.6, r * 1.1, front)
+			var mound := pos.y + (cave_h + Sites.ROCK * 0.9) * smoothstep(inner, inner + 3.0, d)
+			mound = lerpf(mound, h, smoothstep(r + Sites.ROCK + 2.0, r + Sites.ROCK + 2.0 + MOUND_FALL, d))
 			h = maxf(h, lerpf(mound, h, front))
-			# Dentro, el suelo se excava hasta el de la cueva. Se excava algo
-			# más allá de la bóveda para que la pared de tierra no asome por dentro.
-			if d < r * 1.1:
+			# Dentro, el suelo se excava hasta el de la cueva, algo más allá de
+			# la bóveda para que la pared de tierra no asome por dentro.
+			if d < inner:
 				return minf(h, pos.y)
 			# Delante, una rampa hasta la boca: se excava lo que sobra y se
 			# rellena lo que falta para que se pueda subir andando.
@@ -829,7 +841,7 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i) -> void:
 	var node: Node3D
 	match String(site["type"]):
 		"cueva":
-			node = Sites.cave(world, site["pos"], site["rot"], chunk["center"], id, rng)
+			node = Sites.cave(world, site, chunk["center"], id, _boulder_mesh, rng)
 		"nave":
 			if site.get("big", false):
 				node = Sites.main_ship(world, site["pos"], site["rot"], chunk["center"], id, rng)
@@ -854,11 +866,13 @@ func cave_at(pos: Vector3) -> bool:
 	if site.is_empty() or site["type"] != "cueva":
 		return false
 	var offset: Vector3 = pos - site["pos"]
-	if Vector2(offset.x, offset.z).length() < Sites.CAVE_RADIUS * 0.8 and offset.y < Sites.CAVE_HEIGHT:
+	var r: float = site.get("r", Sites.CAVE_RADIUS)
+	var local := Basis(Vector3.UP, -float(site["rot"])) * offset
+	var elong: float = site.get("elong", 1.0)
+	if Vector2(local.x, local.z / (elong if local.z < 0.0 else 1.0)).length() < r * 0.8 and offset.y < site.get("h", Sites.CAVE_HEIGHT):
 		return true
 	# En el túnel de la entrada también, salvo en los últimos metros.
-	var local := Basis(Vector3.UP, -float(site["rot"])) * offset
-	return absf(local.x) < 4.0 and local.z > 0.0 and local.z < Sites.TUNNEL_END - 2.0 and local.y < 5.0
+	return absf(local.x) < 4.0 * r / Sites.CAVE_RADIUS and local.z > 0.0 and local.z < r + 8.0 and local.y < 5.0
 
 
 ## Todos los sitios recónditos del mapa: [{"type", "pos", "rot"}].

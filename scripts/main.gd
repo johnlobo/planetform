@@ -161,7 +161,7 @@ func _process(delta: float) -> void:
 		_site_check = 0.5
 		_update_location()
 	_cave_dark = move_toward(_cave_dark, 1.0 if Game.in_cave else 0.0, delta * 2.0)
-	environment.ambient_light_energy *= lerpf(1.0, 0.06, _cave_dark)
+	environment.ambient_light_energy *= lerpf(1.0, 0.15, _cave_dark)
 	land.material.set_shader_parameter("tint", ground_colors.sample(t))
 	sun.light_energy = lerpf(0.6, 1.2, t) * daylight * (1.0 - rain * 0.6) * lerpf(1.0, 0.15, _cave_dark)
 	sun.light_color = Color.WHITE.lerp(Color(1.0, 0.7, 0.45), _dusk())
