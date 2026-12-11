@@ -11,11 +11,11 @@ const Rover := preload("res://scripts/rover.gd")
 const SIZE := 128
 ## Objetos del inventario que no son recetas y también necesitan icono.
 const EXTRA := ["bolsa", "hierro", "silicio", "hielo", "cobre", "agua", "racion", "verdura",
-		"titanio", "cuarzo", "iridio", "chip"]
+		"titanio", "cuarzo", "iridio", "chip", "sal"]
 ## Color de los trozos de roca y los cristales.
 const ROCKS := {"hierro": Color(0.55, 0.35, 0.25), "cobre": Color(0.3, 0.65, 0.5),
 		"titanio": Color(0.78, 0.8, 0.86), "iridio": Color(0.22, 0.18, 0.3)}
-const CRYSTALS := {"silicio": Color(0.55, 0.85, 0.95), "cuarzo": Color(0.95, 0.6, 0.9)}
+const CRYSTALS := {"silicio": Color(0.55, 0.85, 0.95), "cuarzo": Color(0.95, 0.6, 0.9), "sal": Color(0.95, 0.95, 0.9)}
 const PACK_COLORS := {"bolsa": Color(0.45, 0.47, 0.5), "mochila": Color(0.8, 0.5, 0.2),
 		"mochila_reforzada": Color(0.3, 0.55, 0.75), "mochila_aleacion": Color(0.75, 0.78, 0.86)}
 
@@ -258,7 +258,7 @@ func _item(kind: String) -> Node3D:
 				rock.emission = Color(0.35, 0.15, 0.6)
 			for offset in [Vector3(-0.3, -0.15, 0.1), Vector3(0.3, -0.2, -0.05), Vector3(0.0, 0.15, 0.0)]:
 				_part(root, _sphere(0.36 if offset.y > 0.0 else 0.42, 5), rock, offset)
-		"silicio", "cuarzo":
+		"silicio", "cuarzo", "sal":
 			var crystal := _material(CRYSTALS[kind], 0.1)
 			if kind == "cuarzo":
 				crystal.emission_enabled = true

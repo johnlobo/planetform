@@ -90,8 +90,6 @@ var _baked := false
 # Resultado de sample(): lo que hay en el último punto consultado.
 var s := PackedFloat32Array()
 var _last := Vector2(INF, INF)
-# Sitios fijos: [{"type", "pos": Vector2, "rot": float?}], los pone Terrain.
-var anchors: Dictionary = {}
 
 
 func _init() -> void:
@@ -342,6 +340,16 @@ func sample(x: float, z: float) -> void:
 			s[c4 + k + 1] = 0.0
 
 
+## 1 en el salar y 0 fuera.
+func salt_amount(x: float, z: float) -> float:
+	return 1.0 - smoothstep(SALT_RADIUS * 0.85, SALT_RADIUS + 8.0, Vector2(x - SALT.x, z - SALT.y).length())
+
+
+## Cuánto calienta el volcán en (x, z): 1 junto al cono, 0 a 300 m.
+func volcano_warmth(x: float, z: float) -> float:
+	return 1.0 - smoothstep(90.0, 300.0, Vector2(x - VOLCANO.x, z - VOLCANO.y).length())
+
+
 ## Altura sobre la que flota el agua del río en (x, z) o -INF si no hay río
 ## ahí. "width" es la parte de la anchura que tiene el agua ahora (0 a 1).
 func river_surface(x: float, z: float, width: float) -> float:
@@ -364,3 +372,61 @@ func river_surface(x: float, z: float, width: float) -> float:
 				return lerpf(float(bed[0]), float(bed[1]), (run + t * len) / total) + SURFACE
 			run += len
 	return -INF
+
+
+# --- Lugares fijos --------------------------------------------------------
+
+const SHIP := Vector2(-180, 170) # nave principal
+const SHIP_TRAIL_END := Vector2(-410, 440) # la estela acaba en el salar
+const WRECKS := 12
+const LAVA_TUBES := 12
+const FLANK_CAVES := 10
+const ICE_CAVES := 6
+const CRATERS := 10
+const IMPACT_FIELD := Vector2(640, -790)
+const IMPACT_RADIUS := 170.0
+
+
+## Dónde van los sitios, sin comprobar el terreno: [{"type", "at", "kind"}].
+## Terrain busca cerca de cada uno un sitio donde quepa y vuelve a empezar con
+## el siguiente si no hay. "type" es cueva, nave o crater; "kind" distingue
+## la nave principal y de qué clase es cada cueva.
+func site_targets() -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261211
+	var list := []
+	list.append({"type": "nave", "kind": "principal", "at": SHIP})
+	# Restos de la nave a lo largo de la estela, hasta el salar.
+	for k in WRECKS:
+		var t := (k + 1.0) / (WRECKS + 0.5)
+		var at := SHIP.lerp(SHIP_TRAIL_END, t) + Vector2(rng.randf_range(-45, 45), rng.randf_range(-45, 45)) * (1.0 - t * 0.5)
+		list.append({"type": "nave", "kind": "resto", "at": at})
+	# Tubos de lava alrededor del cono del volcán.
+	for k in LAVA_TUBES:
+		var a := (k + rng.randf_range(-0.25, 0.25)) * TAU / LAVA_TUBES
+		var r := rng.randf_range(70.0, 130.0)
+		list.append({"type": "cueva", "kind": "lava", "at": VOLCANO + Vector2(cos(a), sin(a)) * r})
+	# Cuevas en las faldas de las cordilleras.
+	var flank := 0
+	var ranges := RANGES.duplicate()
+	while flank < FLANK_CAVES:
+		var r: Dictionary = ranges[flank % ranges.size()]
+		var pts: Array = r["pts"]
+		var k := rng.randi_range(0, pts.size() - 2)
+		var p: Vector2 = pts[k].lerp(pts[k + 1], rng.randf())
+		var dir: Vector2 = (pts[k + 1] - pts[k]).normalized()
+		var side := Vector2(-dir.y, dir.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var at := p + side * float(r["half"]) * rng.randf_range(0.9, 1.3)
+		if absf(at.x) < 900.0 and absf(at.y) < 900.0:
+			list.append({"type": "cueva", "kind": "falda", "at": at})
+			flank += 1
+	# Cuevas de hielo en el borde sur del polo y en la falda norte de la cordillera norte.
+	for k in ICE_CAVES:
+		var x := lerpf(-850.0, 850.0, (k + rng.randf_range(0.2, 0.8)) / ICE_CAVES)
+		list.append({"type": "cueva", "kind": "hielo", "at": Vector2(x, -480.0 + rng.randf_range(-25, 25))})
+	# Campo de impactos al noreste del polo.
+	for k in CRATERS:
+		var a := rng.randf() * TAU
+		var r := sqrt(rng.randf()) * IMPACT_RADIUS
+		list.append({"type": "crater", "kind": "impacto", "at": IMPACT_FIELD + Vector2(cos(a), sin(a)) * r})
+	return list
