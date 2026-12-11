@@ -660,6 +660,8 @@ func _item_info(id: String) -> String:
 			return "Material: plantar musgo, bancales y árboles."
 		"chip":
 			return "Se gasta en un terminal de investigación."
+		"sal":
+			return "Del salar: para raciones de emergencia y calentadores avanzados."
 		"titanio", "cuarzo", "iridio":
 			return "Material avanzado de cuevas y cráteres."
 		"placa", "circuito":

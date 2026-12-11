@@ -10,6 +10,7 @@ extends Node3D
 
 const ResourceNode := preload("res://scripts/resource_node.gd")
 const Sites := preload("res://scripts/sites.gd")
+const Layout := preload("res://scripts/world_layout.gd")
 
 const WORLD_SIZE := 2000.0
 const CHUNK := 100.0
@@ -47,17 +48,14 @@ const DRY_LEVEL := -0.7 # ni por debajo: el agua sube hasta -1 m
 const TREE_TRIES := 100 # sitios que se prueban por trozo
 const BOULDER_TRIES := 14
 const RESOURCES_PER_CHUNK := 6
+const SALT_PER_CHUNK := 40 # intentos de poner sal por trozo que toca el salar
 const ICE_SUMMIT := 12.0 # el hielo por encima no se funde
-# Sitios recónditos (scripts/sites.gd): como mucho uno por trozo y solo a
-# partir de SITE_MIN metros del centro. Probabilidad de cada uno por trozo;
-# las cuevas solo salen donde hay una ladera y los cráteres, solo lejos.
-const SITE_MIN := 250.0
-const WRECK_MIN := 300.0
-const CRATER_MIN := 600.0
-const CAVE_CHANCE := 0.15
-const WRECK_CHANCE := 0.1
-const CRATER_CHANCE := 0.25
-const SITE_TRIES := 24
+# Sitios recónditos (scripts/sites.gd): como mucho uno por trozo, en los
+# lugares que marca el mapa maestro (WorldLayout.site_targets). Las cuevas
+# solo salen donde hay una ladera.
+const SITE_TRIES := 10
+const SITE_SEARCH := 150.0 # metros a la redonda donde se busca sitio para cada objetivo
+const BIG_SHIP_RADIUS := 26.0
 # La montaña sube detrás de la cueva entre CAVE_RISE y CAVE_MAX_RISE metros.
 const CAVE_RISE := 4.0
 # La loma que tapa la bóveda por fuera llega a su altura a este tanto de su radio.
@@ -81,6 +79,7 @@ const BIOME_NAMES := {
 	"basalto": "Mesetas de basalto", "montana": "Montañas nevadas",
 }
 # Color del mapa de cada bioma.
+const MAP_WATER := Color(0.25, 0.5, 0.85)
 const BIOME_MAP_COLORS := {
 	"polvo": Color(0.62, 0.58, 0.52), "oxido": Color(0.78, 0.38, 0.22), "hielo": Color(0.72, 0.88, 0.96),
 	"basalto": Color(0.24, 0.25, 0.3), "montana": Color(0.93, 0.95, 1.0),
@@ -119,12 +118,11 @@ var plants_visible := false:
 var noise := FastNoiseLite.new()
 var _hills := FastNoiseLite.new()
 var _ridges := FastNoiseLite.new()
-var _ranges := FastNoiseLite.new()
 var _forest := FastNoiseLite.new()
-var _biome_a := FastNoiseLite.new()
-var _biome_b := FastNoiseLite.new()
 var _plateau := FastNoiseLite.new()
 ## Semilla de la partida (Game.world_seed): 0 es el mapa de siempre.
+# Mapa maestro: regiones, cordilleras, ríos, lago y salar.
+var layout := Layout.new()
 var world_seed := 0
 # Por trozo (Vector2i): {"center", "far", "detail", "shape", "trees", "ice",
 # "site", "stage", "work", "load_ms"}. "site" es el sitio recóndito del trozo
@@ -160,14 +158,8 @@ func _init() -> void:
 	_ridges.frequency = 0.004
 	_ridges.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	_ridges.fractal_octaves = 4
-	_ranges.seed = 5
-	_ranges.frequency = 0.0015
 	_forest.seed = 13
 	_forest.frequency = 0.01
-	_biome_a.seed = 14
-	_biome_a.frequency = 0.0009
-	_biome_b.seed = 9
-	_biome_b.frequency = 0.0009
 	_plateau.seed = 41
 	_plateau.frequency = 0.012
 	_apply_seed()
@@ -176,7 +168,7 @@ func _init() -> void:
 ## Cambia las semillas de todos los ruidos según world_seed. Con 0 quedan las
 ## de siempre, así que las partidas viejas tienen el mismo mapa.
 func _apply_seed() -> void:
-	var bases := {noise: 7, _hills: 11, _ridges: 3, _ranges: 5, _forest: 13, _biome_a: 14, _biome_b: 9, _plateau: 41}
+	var bases := {noise: 7, _hills: 11, _ridges: 3, _forest: 13, _plateau: 41}
 	for n in bases:
 		n.seed = int(bases[n]) + world_seed * 101
 
@@ -204,12 +196,7 @@ void fragment() {
 	add_child(body)
 	var count := int(WORLD_SIZE / CHUNK)
 	# Primero los sitios recónditos: cambian la altura del terreno.
-	for i in count:
-		for j in count:
-			var key := Vector2i(i, j)
-			var site := site_of(key, Vector3(-WORLD_SIZE / 2.0 + (i + 0.5) * CHUNK, 0.0, -WORLD_SIZE / 2.0 + (j + 0.5) * CHUNK))
-			if not site.is_empty():
-				_sites[key] = site
+	_assign_sites()
 	for i in count:
 		for j in count:
 			var key := Vector2i(i, j)
@@ -327,11 +314,20 @@ func _rebuild_block(block: Dictionary) -> void:
 
 func _noise_height(x: float, z: float, weights: Variant = null) -> float:
 	var h := _base_height(x, z)
-	if Vector2(x, z).length() < BIOME_START:
+	var d := Vector2(x, z).length()
+	if d <= MOUNTAIN_START:
 		return h
-	var basalt: float = (weights if weights != null else _biome_weights(x, z))[3]
-	if basalt > 0.0:
-		h += basalt * PLATEAU_HEIGHT * smoothstep(PLATEAU_FROM, PLATEAU_TO, _plateau.get_noise_2d(x, z))
+	if d >= BIOME_START:
+		var basalt: float = (weights if weights != null else _biome_weights(x, z))[3]
+		if basalt > 0.0:
+			h += basalt * PLATEAU_HEIGHT * smoothstep(PLATEAU_FROM, PLATEAU_TO, _plateau.get_noise_2d(x, z))
+	# Valles de los ríos, lago y salar (aplanan) y cauces (excavan).
+	var l := layout.s
+	var at := Layout.C_COUNT
+	if l[at + Layout.F_FLAT] > 0.0:
+		h = lerpf(h, l[at + Layout.F_FLAT_L], l[at + Layout.F_FLAT])
+	if l[at + Layout.F_CUT] > 0.0:
+		h = lerpf(h, minf(h, l[at + Layout.F_CUT_L]), l[at + Layout.F_CUT])
 	return h
 
 
@@ -341,11 +337,10 @@ func _biome_weights(x: float, z: float) -> Array:
 	var far := smoothstep(BIOME_START, BIOME_FULL, Vector2(x, z).length())
 	if far <= 0.0:
 		return [1.0, 0.0, 0.0, 0.0]
-	var a := smoothstep(-BIOME_BLEND, BIOME_BLEND, _biome_a.get_noise_2d(x, z))
-	var b := smoothstep(-BIOME_BLEND, BIOME_BLEND, _biome_b.get_noise_2d(x, z))
-	var rust := a * b * far
-	var basalt := a * (1.0 - b) * far
-	var ice := (1.0 - a) * b * far
+	layout.sample(x, z)
+	var rust: float = layout.s[Layout.C_RUST] * far
+	var ice: float = layout.s[Layout.C_ICE] * far
+	var basalt: float = layout.s[Layout.C_BASALT] * far
 	return [1.0 - rust - basalt - ice, rust, ice, basalt]
 
 
@@ -385,22 +380,33 @@ func biome_map(size: int) -> Image:
 			var id: String = "montana" if h > MOUNTAIN_BIOME_HEIGHT else BIOME_IDS[_dominant(_biome_weights(x, z))]
 			var shade := 0.82 + 0.18 * clampf(h / 40.0, -0.5, 1.0)
 			var c: Color = BIOME_MAP_COLORS[id] * shade
+			# Salar, lago y ríos (con la terraformación se llenan de agua).
+			if layout.salt_amount(x, z) > 0.5:
+				c = Color(0.93, 0.93, 0.9)
+			elif Vector2(x - Layout.LAKE.x, z - Layout.LAKE.y).length() < Layout.LAKE_RADIUS * 1.1 \
+					or layout.river_surface(x, z, 1.4) > -INF:
+				c = MAP_WATER
 			image.set_pixel(i, j, Color(c.r, c.g, c.b))
 	return image
 
 
+## Altura sin biomas ni sitios: ruido de detalle más el mapa maestro (cordilleras,
+## volcán, cuenca, polo). Hasta MOUNTAIN_START del centro es solo el ruido.
 func _base_height(x: float, z: float) -> float:
 	var h := noise.get_noise_2d(x, z) * HEIGHT
 	var wild := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, Vector2(x, z).length())
-	if wild <= 0.0:
+	if Vector2(x, z).length() <= MOUNTAIN_START:
 		return h
+	layout.sample(x, z)
 	var hills := (_hills.get_noise_2d(x, z) * 0.5 + 0.5) * HILL_HEIGHT
-	# Las cordilleras aparecen solo donde el ruido de escala grande lo dice; junto
-	# al borde siempre hay montañas, que hacen de muro.
+	# Junto al borde siempre hay montañas, que hacen de muro.
 	var edge := smoothstep(WORLD_SIZE / 2.0 - EDGE_WALL, WORLD_SIZE / 2.0 - 10.0, maxf(absf(x), absf(z)))
-	var ranges := maxf(smoothstep(-0.1, 0.35, _ranges.get_noise_2d(x, z)), edge)
-	var ridge := clampf((_ridges.get_noise_2d(x, z) + 0.8) / 1.8, 0.0, 1.0)
-	return h + wild * (hills + MOUNTAIN_HEIGHT * ranges * pow(ridge, 2.5)) + edge * EDGE_HEIGHT
+	var peak := maxf(layout.s[Layout.C_PEAK], edge * MOUNTAIN_HEIGHT)
+	h += wild * hills + layout.s[Layout.C_ADD] + edge * EDGE_HEIGHT
+	if peak > 0.0:
+		var ridge := clampf((_ridges.get_noise_2d(x, z) + 0.8) / 1.8, 0.0, 1.0)
+		h += peak * (0.3 + 0.7 * pow(ridge, 1.5))
+	return h
 
 
 func _process(delta: float) -> void:
@@ -621,45 +627,104 @@ func _is_start(center: Vector3) -> bool:
 	return absf(center.x) < START_AREA / 2.0 + CHUNK / 2.0 and absf(center.z) < START_AREA / 2.0 + CHUNK / 2.0
 
 
-## El sitio recóndito de un trozo: {"type", "pos", "rot"} o {} si no hay.
-## Depende solo del trozo, así que siempre sale igual. Se mira con la altura
-## del ruido, antes de excavar.
-func site_of(key: Vector2i, center: Vector3) -> Dictionary:
-	var distance := Vector2(center.x, center.z).length()
-	if distance < SITE_MIN:
-		return {}
+## Pone los sitios del mapa maestro, a lo sumo uno por trozo (el terreno de
+## cada uno se excava dentro de su trozo). Cada objetivo de world_layout se
+## busca en los trozos de alrededor, el más cercano primero, hasta que cabe.
+## Siempre sale igual. Se mira con la altura del ruido, antes de excavar.
+func _assign_sites() -> void:
+	_sites = {}
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([key.x, key.y, "sitio"]) + world_seed * 104729
-	var roll := rng.randf()
-	var type := ""
-	if roll < CAVE_CHANCE:
-		type = "cueva"
-	elif roll < CAVE_CHANCE + WRECK_CHANCE and distance >= WRECK_MIN:
-		type = "nave"
-	elif roll < CAVE_CHANCE + WRECK_CHANCE + CRATER_CHANCE and distance >= CRATER_MIN:
-		type = "crater"
-	if type == "":
-		return {}
-	var margin: float = Sites.RADIUS[type] + 2.0
-	for n in SITE_TRIES:
-		var x := center.x + rng.randf_range(-CHUNK / 2.0 + margin, CHUNK / 2.0 - margin)
-		var z := center.z + rng.randf_range(-CHUNK / 2.0 + margin, CHUNK / 2.0 - margin)
-		var rot := rng.randf_range(0.0, TAU)
-		var site := {}
-		match type:
-			"cueva":
-				site = _cave_site(x, z)
-			"nave":
-				if _flat(x, z, Sites.RADIUS[type], SITE_FLAT[type]):
-					site = {"pos": Vector3(x, _noise_height(x, z), z), "rot": rot}
-			"crater":
-				# El fondo del cráter tiene que quedar por encima del agua.
-				if _flat(x, z, Sites.RADIUS[type], SITE_FLAT[type]) and _noise_height(x, z) - Sites.CRATER_DEPTH > DRY_LEVEL + 0.5:
-					site = {"pos": Vector3(x, _noise_height(x, z) - Sites.CRATER_DEPTH, z), "rot": rot}
-		if not site.is_empty():
-			site["type"] = type
-			return site
+	rng.seed = 987654321
+	for target in layout.site_targets():
+		var site := _find_site(target, rng)
+		if site.is_empty():
+			continue
+		_sites[_chunk_key(site["pos"].x, site["pos"].z)] = site
+
+
+func _find_site(target: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	var type: String = target["type"]
+	var big: bool = target["kind"] == "principal"
+	var radius: float = BIG_SHIP_RADIUS if big else float(Sites.RADIUS[type])
+	var margin := radius + 2.0
+	var at: Vector2 = target["at"]
+	# Trozos a menos de SITE_SEARCH del objetivo, los más cercanos primero.
+	var options := []
+	var first := _chunk_key(at.x - SITE_SEARCH, at.y - SITE_SEARCH)
+	var last := _chunk_key(at.x + SITE_SEARCH, at.y + SITE_SEARCH)
+	for i in range(first.x, last.x + 1):
+		for j in range(first.y, last.y + 1):
+			var key := Vector2i(i, j)
+			if i < 0 or j < 0 or i >= int(WORLD_SIZE / CHUNK) or j >= int(WORLD_SIZE / CHUNK) or _sites.has(key):
+				continue
+			var c := Vector2(-WORLD_SIZE / 2.0 + (i + 0.5) * CHUNK, -WORLD_SIZE / 2.0 + (j + 0.5) * CHUNK)
+			if c.distance_to(at) <= SITE_SEARCH:
+				options.append([c.distance_to(at), c])
+	options.sort_custom(func(p, q): return p[0] < q[0])
+	if big:
+		return _find_main_ship(options, rng, radius, target)
+	for option in options:
+		var c: Vector2 = option[1]
+		var room := CHUNK / 2.0 - margin
+		for n in SITE_TRIES:
+			var x := c.x + rng.randf_range(-room, room)
+			var z := c.y + rng.randf_range(-room, room)
+			var rot := rng.randf_range(0.0, TAU)
+			var site := {}
+			match type:
+				"cueva":
+					site = _cave_site(x, z)
+				"nave":
+					if _flat(x, z, Sites.RADIUS[type], SITE_FLAT[type]):
+						site = {"pos": Vector3(x, _noise_height(x, z), z), "rot": rot}
+				"crater":
+					# El fondo del cráter tiene que quedar por encima del agua.
+					if _flat(x, z, Sites.RADIUS[type], SITE_FLAT[type]) and _noise_height(x, z) - Sites.CRATER_DEPTH > DRY_LEVEL + 0.5:
+						site = {"pos": Vector3(x, _noise_height(x, z) - Sites.CRATER_DEPTH, z), "rot": rot}
+			if not site.is_empty():
+				site["type"] = type
+				site["kind"] = target["kind"]
+				return site
 	return {}
+
+
+## La nave principal: de los primeros trozos cerca del objetivo, el sitio con
+## el suelo más llano que quede seco.
+func _find_main_ship(options: Array, rng: RandomNumberGenerator, radius: float, target: Dictionary) -> Dictionary:
+	var best := {}
+	var best_spread := INF
+	var room := CHUNK / 2.0 - radius - 2.0
+	for option in options.slice(0, 8):
+		var c: Vector2 = option[1]
+		for n in 16:
+			var x := c.x + rng.randf_range(-room, room)
+			var z := c.y + rng.randf_range(-room, room)
+			var spread := _spread(x, z, radius)
+			if spread < best_spread and _spread_low(x, z, radius) >= DRY_LEVEL + 0.5:
+				best_spread = spread
+				best = {"type": "nave", "kind": target["kind"], "pos": Vector3(x, _noise_height(x, z), z),
+					"rot": rng.randf_range(0.0, TAU), "radius": radius, "big": true}
+	return best
+
+
+## Diferencia de altura (alto - bajo) en un círculo de radio "radius".
+func _spread(x: float, z: float, radius: float) -> float:
+	var low := INF
+	var high := -INF
+	for k in 9:
+		var p := Vector2(x, z) if k == 8 else Vector2(x, z) + Vector2.from_angle(k * TAU / 8.0) * radius
+		var h := _noise_height(p.x, p.y)
+		low = minf(low, h)
+		high = maxf(high, h)
+	return high - low
+
+
+func _spread_low(x: float, z: float, radius: float) -> float:
+	var low := INF
+	for k in 9:
+		var p := Vector2(x, z) if k == 8 else Vector2(x, z) + Vector2.from_angle(k * TAU / 8.0) * radius
+		low = minf(low, _noise_height(p.x, p.y))
+	return low
 
 
 ## Cueva metida en la ladera de una montaña: la boca mira cuesta abajo y
@@ -766,7 +831,10 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i) -> void:
 		"cueva":
 			node = Sites.cave(world, site["pos"], site["rot"], chunk["center"], id, rng)
 		"nave":
-			node = Sites.wreck(world, site["pos"], site["rot"], chunk["center"], id, rng)
+			if site.get("big", false):
+				node = Sites.main_ship(world, site["pos"], site["rot"], chunk["center"], id, rng)
+			else:
+				node = Sites.wreck(world, site["pos"], site["rot"], chunk["center"], id, rng)
 		"crater":
 			node = Sites.crater(world, site["pos"], site["rot"], chunk["center"], _boulder_mesh, rng)
 	detail.add_child(node)
@@ -808,7 +876,7 @@ func _in_site(x: float, z: float) -> bool:
 	if _avoid.is_empty():
 		return false
 	var pos: Vector3 = _avoid["pos"]
-	return Vector2(x - pos.x, z - pos.z).length() < float(Sites.RADIUS[_avoid["type"]])
+	return Vector2(x - pos.x, z - pos.z).length() < float(_avoid.get("radius", Sites.RADIUS[_avoid["type"]]))
 
 
 func _unload(key: Vector2i) -> void:
@@ -997,7 +1065,7 @@ func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array)
 	var mid := (a + b + c) / 3.0
 	var flat := absf(normal.y)
 	var jitter := _hash(mid.x, mid.z) * 0.1 - 0.05
-	if mid.y > SNOW_HEIGHT and flat > 0.6:
+	if mid.y > SNOW_HEIGHT and flat > 0.6 and float(weights[3]) < 0.5:
 		var s := 0.9 + jitter
 		return Color(s, s + 0.02, s + 0.06, 0.0)
 	if flat < ROCK_SLOPE or mid.y > ROCK_HEIGHT:
@@ -1006,6 +1074,11 @@ func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array)
 		return Color(r * rock.r, r * 0.97 * rock.g, r * 1.02 * rock.b, 0.0)
 	var height := clampf((mid.y + HEIGHT) / (2.0 * HEIGHT), 0.0, 1.0)
 	var v := 0.7 + 0.2 * flat + 0.15 * height + jitter
+	var salt := layout.salt_amount(mid.x, mid.z) if float(weights[1]) > 0.0 else 0.0
+	if salt > 0.0:
+		# Salar: blanco, sin teñir con el color de la etapa.
+		var white := 0.55 + jitter
+		return Color(lerpf(v, white, salt), lerpf(v, white, salt), lerpf(v, white * 0.98, salt), 1.0 - salt)
 	var ground := _blend(GROUND_TINT, weights)
 	# Donde no manda la llanura, el color de la etapa pesa menos.
 	return Color(v * ground.r, v * ground.g, v * ground.b, 1.0 - (1.0 - TINT_KEPT) * (1.0 - float(weights[0])))
@@ -1132,6 +1205,7 @@ func _place_boulders(detail: Node3D, center: Vector3, rng: RandomNumberGenerator
 ## Depósitos de recursos: en la roca sobre todo hierro y cobre, hielo en lo
 ## alto y silicio en el llano.
 func _place_resources(chunk: Dictionary, detail: Node3D, center: Vector3, rng: RandomNumberGenerator) -> void:
+	_place_salt(chunk, detail, center, rng)
 	for n in RESOURCES_PER_CHUNK:
 		var x := center.x + rng.randf_range(-CHUNK / 2.0, CHUNK / 2.0)
 		var z := center.z + rng.randf_range(-CHUNK / 2.0, CHUNK / 2.0)
@@ -1158,6 +1232,21 @@ func _place_resources(chunk: Dictionary, detail: Node3D, center: Vector3, rng: R
 			if y < ICE_SUMMIT and float(weights[2]) < 0.5:
 				start = (1.0 - world.MELT_TIME) * clampf(inverse_lerp(-HEIGHT, ICE_SUMMIT, y), 0.0, 1.0)
 			world.add_ice(node, start)
+
+
+## Cristales de sal en el salar: más densos que los demás depósitos.
+func _place_salt(chunk: Dictionary, detail: Node3D, center: Vector3, rng: RandomNumberGenerator) -> void:
+	if Vector2(center.x - Layout.SALT.x, center.z - Layout.SALT.y).length() > Layout.SALT_RADIUS + CHUNK:
+		return
+	for n in SALT_PER_CHUNK:
+		var x := center.x + rng.randf_range(-CHUNK / 2.0, CHUNK / 2.0)
+		var z := center.z + rng.randf_range(-CHUNK / 2.0, CHUNK / 2.0)
+		if layout.salt_amount(x, z) < 0.9 or _in_site(x, z):
+			continue
+		var node: ResourceNode = world.make_resource("sal")
+		node.position = Vector3(x, world.surface_height(x, z), z) - center
+		node.rotation.y = rng.randf_range(0.0, TAU)
+		detail.add_child(node)
 
 
 ## Recurso del suelo llano para una tirada de 0 a 1 según los biomas.

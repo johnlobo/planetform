@@ -11,6 +11,7 @@ const DebugOverlay := preload("res://scripts/debug_overlay.gd")
 const Placer := preload("res://scripts/placer.gd")
 const Module := preload("res://scripts/module.gd")
 const WaterBody := preload("res://scripts/water_body.gd")
+const Rivers := preload("res://scripts/rivers.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Rover := preload("res://scripts/rover.gd")
 const Capsule := preload("res://scripts/capsule.gd")
@@ -48,6 +49,7 @@ var stars: MeshInstance3D
 var star_material: StandardMaterial3D
 var water: MeshInstance3D
 var water_area: Area3D
+var rivers: Node3D
 # Bloques de hielo y, para cada uno, en qué punto del deshielo empieza a fundirse.
 var ice_nodes: Array[ResourceNode] = []
 var _melt_start := {}
@@ -71,6 +73,8 @@ var _cave_dark := 0.0 # de 0 fuera a 1 dentro de una cueva
 var _site_check := 0.0
 const SITE_VISIT_RANGE := 30.0 # metros a los que un sitio recóndito cuenta como visitado
 const ICE_FIELD_COLD := 1.5 # veces más frío de noche en el campo de hielo
+const VOLCANO_COLD := 0.4 # junto al cono del volcán se pasa este tanto del frío
+const DESERT_HEAT := 1.25 # de día en la cuenca de óxido el oxígeno se gasta así de rápido
 
 var sky_colors := Gradient.new()
 var ground_colors := Gradient.new()
@@ -182,13 +186,18 @@ func _process(delta: float) -> void:
 		_water_level = move_toward(_water_level, _target_water_level(), WATER_SPEED * delta)
 		water.position.y = _water_level
 		_update_melting()
+	if rivers != null:
+		rivers.set_width(lerpf(Rivers.MIN_WIDTH, 1.0, _thaw(100.0)))
 
 
 ## Anota el bioma en el que está el jugador y los sitios recónditos que ve cerca.
 func _update_location() -> void:
 	var pos := player.global_position
 	Game.biome = land.biome_at(pos.x, pos.z)
-	Game.cold_factor = ICE_FIELD_COLD if Game.biome == "hielo" else 1.0
+	var warm: float = land.layout.volcano_warmth(pos.x, pos.z)
+	Game.cold_factor = (ICE_FIELD_COLD if Game.biome == "hielo" else 1.0) * lerpf(1.0, VOLCANO_COLD, warm)
+	Game.near_volcano = warm > 0.3
+	Game.sun_heat = DESERT_HEAT if Game.biome == "oxido" and not Game.is_night() else 1.0
 	for site in land.sites():
 		var at: Vector3 = site["pos"]
 		if Vector2(pos.x - at.x, pos.z - at.z).length() < SITE_VISIT_RANGE:
@@ -209,7 +218,11 @@ func _target_water_level() -> float:
 func water_depth(pos: Vector3) -> float:
 	if not water.visible:
 		return 0.0
-	return maxf(0.0, water.position.y - pos.y)
+	var depth := maxf(0.0, water.position.y - pos.y)
+	if rivers != null:
+		var surface: float = land.layout.river_surface(pos.x, pos.z, rivers.width)
+		depth = maxf(depth, surface - pos.y)
+	return depth
 
 
 ## Encoge los bloques de hielo según avanza el Deshielo; los que quedan bajo
@@ -459,6 +472,8 @@ func _spawn_resources() -> void:
 	}
 	# Materiales avanzados: titanio plateado, cuarzo rosa que brilla e iridio
 	# de los meteoritos, oscuro con vetas violetas.
+	# Sal del salar: cristales blancos.
+	resource_defs["sal"] = _resource_def(_variants(_crystal), Color(0.95, 0.95, 0.9), _box_shape(Vector3(0.9, 1.2, 0.9)), Vector3(0, 0.6, 0))
 	resource_defs["titanio"] = _resource_def(_variants(_low_poly_rock), Color(0.78, 0.8, 0.86), _sphere_shape(0.8), Vector3(0, 0.4, 0))
 	resource_defs["titanio"]["material"].metallic = 0.7
 	resource_defs["titanio"]["material"].roughness = 0.35
@@ -776,6 +791,11 @@ func _on_stage_changed(stage: int) -> void:
 			water.position.y = _water_level
 			water.visible = true
 			_update_melting()
+		if rivers == null:
+			rivers = Rivers.new()
+			rivers.build(land.layout)
+			rivers.set_width(lerpf(Rivers.MIN_WIDTH, 1.0, _thaw(100.0)))
+			add_child(rivers)
 		if not _deshielo_explained and Game.biomass <= 0.0:
 			_deshielo_explained = true
 			_explain_deshielo()

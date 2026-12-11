@@ -34,6 +34,7 @@ const RESOURCE_NAMES := {
 	"verdura": "Verduras",
 	"guiso": "Guiso",
 	# Materiales avanzados: solo en cuevas y cráteres, lejos de la base.
+	"sal": "Sal",
 	"titanio": "Titanio",
 	"cuarzo": "Cuarzo",
 	"iridio": "Iridio",
@@ -89,9 +90,10 @@ const RECIPES := {
 	"tanque": {"name": "Tanque de oxígeno", "cost": {"hierro": 2, "cobre": 2}, "kind": "tool", "stage": 2},
 	"turbina": {"name": "Turbina eólica", "cost": {"hierro": 3, "cobre": 2}, "kind": "building", "stage": 2, "tab": "tecnologia"},
 	"generador_avanzado": {"name": "Generador avanzado", "cost": {"hierro": 4, "cobre": 3, "hielo": 3}, "kind": "building", "stage": 2, "tab": "terraformacion"},
-	"calentador_avanzado": {"name": "Calentador avanzado", "cost": {"hierro": 4, "cobre": 3, "silicio": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
+	"calentador_avanzado": {"name": "Calentador avanzado", "cost": {"hierro": 4, "cobre": 3, "sal": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
 	"compresor": {"name": "Compresor atmosférico", "cost": {"hierro": 4, "cobre": 3, "silicio": 2}, "kind": "building", "stage": 2, "tab": "terraformacion"},
 	"semillas": {"name": "Semillas de musgo", "cost": {"agua": 1, "silicio": 1}, "kind": "consumable", "stage": 2},
+	"racion": {"name": "Ración de emergencia", "cost": {"verdura": 2, "sal": 1}, "kind": "consumable", "stage": 2},
 	"guiso": {"name": "Guiso", "cost": {"verdura": 3, "agua": 1}, "kind": "consumable", "stage": 2},
 	"musgo": {"name": "Musgo", "cost": {"semillas": 1}, "kind": "building", "stage": 2, "tab": "terraformacion"},
 	"bomba": {"name": "Bomba de agua", "cost": {"hierro": 3, "cobre": 2}, "kind": "building", "stage": 2, "tab": "tecnologia"},
@@ -307,10 +309,10 @@ const BATTERY_POWER := 2
 const SLEEP_HUNGER_FACTOR := 0.5
 # Cajas de suministros: probabilidad de que den un fragmento de plano (si
 # queda alguno por reunir) en vez de un chip de datos.
-const FRAGMENT_CHANCE := 0.45
+const FRAGMENT_CHANCE := 0.6
 # Versión del guardado. La 2 añadió las Lluvias entre el Deshielo y Habitable;
 # la 3, el nivel de mochila y la humedad.
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const SAVE_PATH := "user://partida.json"
 # Los ajustes van aparte de la partida: valen para todas.
 const SETTINGS_PATH := "user://ajustes.cfg"
@@ -318,7 +320,7 @@ const SHADOW_NAMES := ["Sin sombras", "Sombras bajas", "Sombras altas"]
 const AUTOSAVE_TIME := 15.0
 
 var inventory := {"hierro": 0, "silicio": 0, "hielo": 0, "cobre": 0, "agua": 0, "semillas": 0, "botella": 0,
-		"racion": 0, "verdura": 0, "guiso": 0,
+		"racion": 0, "verdura": 0, "guiso": 0, "sal": 0,
 		"titanio": 0, "cuarzo": 0, "iridio": 0, "placa": 0, "circuito": 0, "chip": 0}
 var drill_level := 0 # índice en DRILLS
 var backpack_level := 0 # índice en BACKPACKS
@@ -356,6 +358,9 @@ var visited_sites: Array = []
 ## Bioma en el que está el jugador y cuánto frío extra hace de noche en él.
 var biome := "polvo"
 var cold_factor := 1.0
+# Región: calor de día en la cuenca de óxido (más gasto de oxígeno) y cerca del volcán.
+var sun_heat := 1.0
+var near_volcano := false
 # Combustible de los propulsores, de 0 a JETPACK_FUEL_MAX.
 var jetpack_fuel := 100.0
 # Número de construcciones colocadas de cada tipo.
@@ -480,6 +485,7 @@ func _process(delta: float) -> void:
 		var drain := PLAYER_O2_DRAIN * (1.0 - oxygen / 100.0)
 		if warmth <= 0.0:
 			drain *= COLD_O2_FACTOR
+		drain *= sun_heat
 		player_oxygen -= drain * delta
 	var low_oxygen := player_oxygen <= player_o2_max() * LOW_O2_WARNING
 	if low_oxygen and not _was_low_oxygen:
@@ -613,6 +619,10 @@ func cold_status() -> String:
 		return "Mojado: más frío"
 	if in_cave:
 		return "En cueva: menos frío"
+	if sun_heat > 1.0 and not sheltered:
+		return "Calor del desierto: más oxígeno"
+	if near_volcano and is_night():
+		return "Cerca del volcán: menos frío"
 	return ""
 
 
@@ -1363,7 +1373,7 @@ func load_game() -> bool:
 		push_warning("La partida guardada está dañada; se empieza de cero.")
 		return false
 	if int(data.get("version", 1)) < SAVE_VERSION:
-		# Las partidas de antes de la cápsula no se adaptan: se empieza de cero.
+		# Las partidas de antes del mapa nuevo no se adaptan: se empieza de cero.
 		push_warning("La partida guardada es de una versión anterior; se empieza una nueva.")
 		return false
 	_reset_state()
@@ -1490,6 +1500,8 @@ func _reset_state() -> void:
 	visited_sites = []
 	biome = "polvo"
 	cold_factor = 1.0
+	sun_heat = 1.0
+	near_volcano = false
 	in_cave = false
 	jetpack_fuel = JETPACK_FUEL_MAX
 	machine_counts = {}

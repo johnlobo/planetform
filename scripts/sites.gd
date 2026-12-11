@@ -79,9 +79,8 @@ static func cave(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: S
 	glow.omni_range = 7.0
 	glow.position = Vector3(0, 1.5, -CAVE_RADIUS * 0.55)
 	root.add_child(glow)
-	# En la mitad de las cuevas hay una caja al fondo.
-	if rng.randf() < 0.5:
-		_crate(world, root, id, Vector3(rng.randf_range(-2.0, 2.0), 0, -CAVE_RADIUS * 0.3), pos, basis)
+	# En todas las cuevas hay una caja al fondo.
+	_crate(world, root, id, Vector3(rng.randf_range(-2.0, 2.0), 0, -CAVE_RADIUS * 0.3), pos, basis)
 	return root
 
 
@@ -139,6 +138,67 @@ static func wreck(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: 
 	collision.rotation = body.rotation
 	root.add_child(collision)
 	_crate(world, root, id, Vector3(0.5, 0, 2.8), pos, Basis(Vector3.UP, rot))
+	return root
+
+
+## La nave principal, tumbada en la llanura: un casco enorme que se ve de lejos
+## y cuatro cajas de suministros alrededor.
+static func main_ship(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: String, rng: RandomNumberGenerator) -> Node3D:
+	var root := StaticBody3D.new()
+	root.position = pos - center
+	root.rotation.y = rot
+	var hull := _material(Color(0.72, 0.74, 0.77), 0.4)
+	var burnt := _material(Color(0.18, 0.18, 0.2), 0.2)
+	var stripe := _material(Color(0.95, 0.55, 0.15), 0.1)
+	var body := Node3D.new()
+	body.rotation_degrees = Vector3(0, 0, -7.0)
+	body.position.y = 3.2
+	root.add_child(body)
+	var tube := CylinderMesh.new()
+	tube.top_radius = 5.5
+	tube.bottom_radius = 6.0
+	tube.height = 32.0
+	tube.radial_segments = 10
+	tube.rings = 1
+	_part(body, tube, Vector3.ZERO, hull, Vector3(0, 0, 90))
+	var nose := CylinderMesh.new()
+	nose.top_radius = 0.6
+	nose.bottom_radius = 5.5
+	nose.height = 9.0
+	nose.radial_segments = 10
+	_part(body, nose, Vector3(-20.5, 0, 0), burnt, Vector3(0, 0, 90))
+	for k in 3:
+		var band := CylinderMesh.new()
+		band.top_radius = 6.05
+		band.bottom_radius = 6.05
+		band.height = 1.4
+		band.radial_segments = 10
+		_part(body, band, Vector3(-6.0 + k * 9.0, 0, 0), stripe, Vector3(0, 0, 90))
+	var wing := BoxMesh.new()
+	wing.size = Vector3(9.0, 0.5, 16.0)
+	_part(body, wing, Vector3(6.0, -2.0, 10.0), hull, Vector3(0, 14, -10))
+	var wing_b := BoxMesh.new()
+	wing_b.size = Vector3(7.0, 0.5, 8.0)
+	_part(body, wing_b, Vector3(7.0, -2.0, -9.0), burnt, Vector3(0, -20, 12))
+	var fin := BoxMesh.new()
+	fin.size = Vector3(6.0, 7.0, 0.5)
+	_part(body, fin, Vector3(14.0, 7.0, 0), burnt, Vector3(0, 0, 18))
+	# Un hueco negro en el casco, por donde se ve que está rota.
+	var rip := BoxMesh.new()
+	rip.size = Vector3(5.0, 0.2, 3.5)
+	_part(body, rip, Vector3(-1.0, 5.6, 1.0), _material(Color(0.04, 0.04, 0.05), 0.0), Vector3.ZERO)
+	var box := BoxShape3D.new()
+	box.size = Vector3(32.0, 10.5, 11.0)
+	var collision := CollisionShape3D.new()
+	collision.shape = box
+	collision.position = body.position
+	collision.rotation = body.rotation
+	root.add_child(collision)
+	var basis := Basis(Vector3.UP, rot)
+	for n in 4:
+		var theta := n * TAU / 4.0 + 0.6
+		var local := Vector3(sin(theta), 0, cos(theta)) * rng.randf_range(10.0, 14.0)
+		_crate(world, root, "%s_%d" % [id, n], local, pos, basis)
 	return root
 
 
