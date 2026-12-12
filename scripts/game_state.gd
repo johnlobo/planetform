@@ -259,7 +259,7 @@ const MACHINE_RATE := 0.05 # puntos de métrica por segundo y máquina activa
 const PLAYER_O2_MAX := 100.0
 const TANK_O2_MAX := 200.0
 const JETPACK_FUEL_MAX := 100.0
-const PLAYER_O2_DRAIN := 0.5 # por segundo, con el planeta sin oxígeno
+const PLAYER_O2_DRAIN := 0.75 # por segundo, con el planeta sin oxígeno
 const BOTTLE_REFILL := 50.0
 # Hambre: la barra de comida se vacía en HUNGER_MAX / HUNGER_DRAIN segundos
 # (12 minutos, tres días). Vacía, hay STARVE_TIME segundos para comer algo.
