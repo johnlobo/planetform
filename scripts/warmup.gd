@@ -7,6 +7,7 @@ const Machine := preload("res://scripts/machine.gd")
 const Module := preload("res://scripts/module.gd")
 const Sites := preload("res://scripts/sites.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
+const ShipKit := preload("res://scripts/ship_kit.gd")
 
 const FRAMES := 3
 const COLUMNS := 8
@@ -92,7 +93,7 @@ static func run(world: Node3D) -> void:
 	cover.queue_free()
 
 
-## Cuevas, restos y cráter delante de la cámara. Lo que se saca de deco_rng
+## Cuevas, restos, nave principal y cráter delante de la cámara. Lo que se saca de deco_rng
 ## (que usan los depósitos) se restaura al final para que los depósitos y
 ## posiciones del mapa no cambien.
 static func _add_sites(world: Node3D, holder: Node3D, origin: Transform3D) -> void:
@@ -114,6 +115,11 @@ static func _add_sites(world: Node3D, holder: Node3D, origin: Transform3D) -> vo
 		var pos := Vector3(at.x, world.surface_height(at.x, at.z), at.z)
 		holder.add_child(WreckKit.build(world, rank, pos, 0.0, Vector3.ZERO, "warmup_wreck", rng))
 		await tree.process_frame
+	# La nave principal entera (casco, salas, luces y cristales), más lejos.
+	var ship_at := origin * Vector3(0.0, 0.0, -34.0)
+	var ship_pos := Vector3(ship_at.x, world.surface_height(ship_at.x, ship_at.z), ship_at.z)
+	holder.add_child(ShipKit.build(world, ship_pos, 0.0, Vector3.ZERO, "nave_warmup", rng))
+	await tree.process_frame
 	var crater_at := origin * Vector3(0.0, 0.0, -30.0)
 	var crater_pos := Vector3(crater_at.x, world.surface_height(crater_at.x, crater_at.z), crater_at.z)
 	holder.add_child(Sites.crater(world, crater_pos, 0.0, Vector3.ZERO, boulder, rng))

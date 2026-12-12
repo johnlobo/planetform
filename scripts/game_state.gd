@@ -18,6 +18,7 @@ signal fabrication_changed
 signal driving_changed(driving: bool)
 signal crate_opened(text: String)
 signal research_requested
+signal ship_log_requested
 signal unlocks_changed
 signal map_requested
 signal settings_changed
@@ -352,6 +353,11 @@ var opened_crates: Array = []
 var salvaged: Array = []
 # true con el jugador dentro de una cueva: se ve todo más oscuro.
 var in_cave := false
+## Dónde está el jugador de puertas adentro: "" (fuera), "cueva" o "nave".
+## in_cave es true en los dos casos (frío, lluvia y sonido son iguales).
+var interior := ""
+## true cuando ya ha leído la bitácora de la nave: el mapa por satélite marca los restos.
+var ship_log_read := false
 ## Semilla del mapa: 0 es el mapa de siempre (partidas viejas); negativa, aún
 ## sin elegir (una partida nueva la sortea al empezar).
 var world_seed := -1
@@ -555,7 +561,10 @@ func _update_day_and_cold(delta: float) -> void:
 	_update_wetness(delta)
 	var in_cave_now := in_cave
 	if in_cave_now and not _was_in_cave:
-		message.emit("En la cueva hace menos frío, pero no te secas.")
+		if interior == "nave":
+			message.emit("Dentro de la nave hace menos frío, pero no hay aire ni te secas.")
+		else:
+			message.emit("En la cueva hace menos frío, pero no te secas.")
 	_was_in_cave = in_cave_now
 
 	# Cuanto más caliente está el planeta, menos frío hace de noche.
@@ -621,7 +630,7 @@ func cold_status() -> String:
 	if wetness > 0.0:
 		return "Mojado: más frío"
 	if in_cave:
-		return "En cueva: menos frío"
+		return "En la nave: menos frío" if interior == "nave" else "En cueva: menos frío"
 	if sun_heat > 1.0 and not sheltered:
 		return "Calor del desierto: más oxígeno"
 	if near_volcano and is_night():
@@ -1335,6 +1344,7 @@ func save_game() -> void:
 		"fragments": fragments,
 		"opened_crates": opened_crates,
 		"salvaged": salvaged,
+		"ship_log_read": ship_log_read,
 		"world_seed": world_seed,
 		"visited_sites": visited_sites,
 		"oxygen": oxygen,
@@ -1438,6 +1448,7 @@ func load_game() -> bool:
 		opened_crates.append(String(id))
 	for id in data.get("salvaged", []):
 		salvaged.append(String(id))
+	ship_log_read = bool(data.get("ship_log_read", false))
 	# Las partidas de antes del mapa por satélite tienen el mapa fijo (semilla 0).
 	world_seed = int(data.get("world_seed", 0))
 	for id in data.get("visited_sites", []):
@@ -1516,6 +1527,7 @@ func _reset_state() -> void:
 	fragments = {}
 	opened_crates = []
 	salvaged = []
+	ship_log_read = false
 	world_seed = -1
 	visited_sites = []
 	biome = "polvo"
@@ -1523,6 +1535,7 @@ func _reset_state() -> void:
 	sun_heat = 1.0
 	near_volcano = false
 	in_cave = false
+	interior = ""
 	jetpack_fuel = JETPACK_FUEL_MAX
 	machine_counts = {}
 	oxygen = 0.0

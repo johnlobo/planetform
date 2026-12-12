@@ -159,7 +159,9 @@ func _process(delta: float) -> void:
 	environment.ambient_light_color = sky.lightened(0.3).lerp(Color(0.25, 0.3, 0.5), night * 0.8)
 	environment.ambient_light_energy = lerpf(0.6, 0.35, night)
 	# Dentro de una cueva apenas llega luz de fuera: hace falta la linterna.
-	Game.in_cave = land.cave_at(player.global_position)
+	# Dentro del casco de la nave principal o de una cueva: oscuro y sin lluvia.
+	Game.interior = "nave" if land.ship_at(player.global_position) else ("cueva" if land.cave_at(player.global_position) else "")
+	Game.in_cave = Game.interior != ""
 	_site_check -= delta
 	if _site_check <= 0.0:
 		_site_check = 0.5

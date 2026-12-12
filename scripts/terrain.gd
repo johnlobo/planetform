@@ -11,6 +11,7 @@ extends Node3D
 const ResourceNode := preload("res://scripts/resource_node.gd")
 const Sites := preload("res://scripts/sites.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
+const ShipKit := preload("res://scripts/ship_kit.gd")
 const Layout := preload("res://scripts/world_layout.gd")
 
 const WORLD_SIZE := 2000.0
@@ -622,6 +623,7 @@ func _load_step(key: Vector2i) -> void:
 		11:
 			_build_site(chunk, chunk["detail"], key, work, 1)
 		12:
+			_build_site(chunk, chunk["detail"], key, work, 2)
 			work.clear()
 	chunk["stage"] += 1
 	chunk["load_ms"] += (Time.get_ticks_usec() - t) / 1000.0
@@ -855,6 +857,19 @@ func _carve(x: float, z: float, h: float) -> float:
 				var weight := front * (1.0 - smoothstep(r + RAMP_LENGTH - 3.0, r + RAMP_LENGTH + 2.0, local.z))
 				return lerpf(h, ramp, weight)
 			return h
+		"nave":
+			if not site.get("big", false):
+				return h
+			# La nave principal: el suelo bajo el casco es un plano paralelo a su
+			# eje, medio metro enterrado, con un caballón a los lados y fundido
+			# con el terreno de alrededor.
+			var local := Basis(Vector3.UP, -float(site["rot"])) * Vector3(x - pos.x, 0.0, z - pos.z)
+			var dx := maxf(maxf(ShipKit.FOOT_X0 - local.x, local.x - ShipKit.FOOT_X1), 0.0)
+			var dz := maxf(absf(local.z) - ShipKit.FOOT_HALF, 0.0)
+			var away := Vector2(dx, dz).length()
+			var berm := smoothstep(0.0, 0.8, away) * (1.0 - smoothstep(1.2, 3.2, away))
+			var plane: float = pos.y + ShipKit.ground_rel(local.x) + berm
+			return lerpf(h, plane, 1.0 - smoothstep(2.0, 8.0, away))
 		"crater":
 			var d := Vector2(x - pos.x, z - pos.z).length()
 			var rc := Sites.CRATER_RADIUS
@@ -870,14 +885,17 @@ func _carve(x: float, z: float, h: float) -> float:
 
 ## Construye el sitio recóndito del trozo. Cuevas y restos de nave son lo más
 ## caro de un trozo y se hacen en dos pasos (part 0 y 1) para no pasar del
-## presupuesto de un fotograma; el resto de sitios se hace entero en el 0.
+## presupuesto de un fotograma, y la nave principal en tres (0, 1 y 2); el
+## resto de sitios se hace entero en el 0.
 func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int) -> void:
 	var site: Dictionary = chunk["site"]
 	if site.is_empty():
 		return
 	var kind := String(site["type"])
-	var split: bool = kind == "cueva" or (kind == "nave" and not site.get("big", false))
-	if part == 1 and not split:
+	var big: bool = kind == "nave" and site.get("big", false)
+	if part >= 1 and kind != "cueva" and kind != "nave":
+		return
+	if part == 2 and not big:
 		return
 	var id := "%s_%d_%d" % [kind, key.x, key.y]
 	if part == 0:
@@ -893,8 +911,14 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 				return
 			node = Sites.cave_contents(work["site_state"])
 		"nave":
-			if site.get("big", false):
-				node = Sites.main_ship(world, site["pos"], site["rot"], chunk["center"], id, rng)
+			if big:
+				if part == 0:
+					work["site_state"] = ShipKit.begin(world, site["pos"], site["rot"], chunk["center"], id, rng)
+					return
+				if part == 1:
+					ShipKit.middle(work["site_state"])
+					return
+				node = ShipKit.finish(work["site_state"])
 			elif part == 0:
 				work["site_state"] = WreckKit.begin(world, int(site.get("wreck", 0)), site["pos"], site["rot"], chunk["center"], id, rng)
 				return
@@ -909,6 +933,17 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 ## Prepara ya los trozos que se ven desde pos, sin repartirlo en fotogramas.
 func load_around(pos: Vector3) -> void:
 	_update(pos, INF)
+
+
+## true si el punto está dentro del casco de la nave principal.
+func ship_at(pos: Vector3) -> bool:
+	var key := _chunk_key(pos.x, pos.z)
+	if not _chunks.has(key):
+		return false
+	var site: Dictionary = _chunks[key]["site"]
+	if site.is_empty() or site["type"] != "nave" or not site.get("big", false):
+		return false
+	return ShipKit.inside(Basis(Vector3.UP, -float(site["rot"])) * (pos - site["pos"]))
 
 
 ## true si el punto está dentro de una cueva.

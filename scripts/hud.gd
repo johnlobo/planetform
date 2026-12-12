@@ -78,6 +78,7 @@ var locker_inventory: VBoxContainer
 var locker_contents: VBoxContainer
 var research_panel: PanelContainer
 var research_list: VBoxContainer
+var log_panel: PanelContainer
 var map_panel: PanelContainer
 var map_marks: Control
 var map_info: RichTextLabel
@@ -206,6 +207,7 @@ func _ready() -> void:
 	_build_inventory_panel()
 	_build_locker_panel()
 	_build_research_panel()
+	_build_log_panel()
 	_build_map_panel()
 	_build_death_screen()
 	icons = Icons.new()
@@ -223,6 +225,7 @@ func _ready() -> void:
 	Game.driving_changed.connect(func(driving: bool) -> void: _driving = driving)
 	Game.locker_requested.connect(_on_locker_requested)
 	Game.research_requested.connect(_on_research_requested)
+	Game.ship_log_requested.connect(_on_ship_log_requested)
 	_on_tool_changed(Game.tool_mode)
 	if Game.pending_notice != "":
 		_show_message(Game.pending_notice)
@@ -247,7 +250,7 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause") \
 				or (event.is_action_pressed("map") and _open_panel == map_panel) \
 				or (event.is_action_pressed("inventory") and _open_panel == inventory_panel) \
-				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel] or is_fabricator)) \
+				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel, log_panel] or is_fabricator)) \
 				or (event.is_action_pressed("tool_construir") and _open_panel == menu_panel and not is_fabricator) or right_click:
 			_close_panel()
 			get_viewport().set_input_as_handled()
@@ -1249,6 +1252,38 @@ func _refresh_research() -> void:
 	research_list.add_child(hint)
 
 
+## Bitácora de la nave principal: tres entradas sobre la caída. Al leerla
+## quedan marcados los restos de la estela en el mapa por satélite.
+func _build_log_panel() -> void:
+	var parts := _panel("Bitácora de la nave (E o Esc para cerrar)")
+	log_panel = parts[0]
+	var text := RichTextLabel.new()
+	text.bbcode_enabled = true
+	text.fit_content = true
+	text.custom_minimum_size.x = 560
+	text.text = "[color=#ffd9a0]Día 212, 03:14[/color]\nAviso del casco: presión perdida en bodega. Fallo en dos motores. Se pierde la órbita; pasamos a descenso de emergencia.\n\n" \
+			+ "[color=#ffd9a0]Día 212, 05:40[/color]\nAterrizaje forzoso. La nave se parte al arrastrarse: lo que se suelta cae por la estela hacia el salar. Dejamos la bodega sellada; no aguantará.\n\n" \
+			+ "[color=#ffd9a0]Día 213, 07:05[/color]\nLa tripulación sale hacia el salar siguiendo la estela, a recoger lo que se soltó. Si alguien lee esto: las coordenadas de los restos quedan en el enlace de la nave."
+	parts[1].add_child(text)
+	var note := Label.new()
+	note.name = "Note"
+	note.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+	parts[1].add_child(note)
+	log_panel.set_meta("note", note)
+
+
+func _on_ship_log_requested() -> void:
+	if get_tree().paused or Game.dead:
+		return
+	var first := not Game.ship_log_read
+	Game.ship_log_read = true
+	var note: Label = log_panel.get_meta("note")
+	note.text = "Coordenadas de los 6 restos guardadas." if Game.has_satellite() else "Coordenadas guardadas: se verán en el mapa por satélite (construye un enlace satelital)."
+	_show_panel(log_panel)
+	if first:
+		_show_message("Bitácora leída: las coordenadas de los restos quedan en el mapa por satélite.")
+
+
 ## Mapa por satélite: los biomas del planeta, dónde estás y lo que has
 ## visitado. Hace falta un enlace satelital construido.
 func _build_map_panel() -> void:
@@ -1298,6 +1333,9 @@ func _refresh_map() -> void:
 	for id in Terrain.BIOME_NAMES:
 		text += "[color=#%s]■[/color] %s\n" % [Terrain.BIOME_MAP_COLORS[id].to_html(false), Terrain.BIOME_NAMES[id]]
 	text += "\nSitios visitados: %d\n● cueva  ■ nave  ○ cráter\n▲ tú  ▪ base" % Game.visited_sites.size()
+	if Game.ship_log_read:
+		text += "\n\nRestos de la estela marcados por la bitácora."
+
 	map_info.text = text
 	map_marks.queue_redraw()
 
@@ -1313,7 +1351,9 @@ func _draw_map_marks() -> void:
 	var outline := Color(0, 0, 0, 0.85)
 	map_marks.draw_rect(Rect2(Vector2.ZERO, Vector2(MAP_SIZE, MAP_SIZE)), Color(1, 1, 1, 0.5), false, 2.0)
 	for site in land.sites():
-		if not String(site["id"]) in Game.visited_sites:
+		# Con la bitácora leída se ven también los restos de la estela.
+		var known: bool = String(site["id"]) in Game.visited_sites or (Game.ship_log_read and site["type"] == "nave" and site["kind"] == "resto")
+		if not known:
 			continue
 		var at := _map_point(site["pos"].x, site["pos"].z)
 		var color: Color = SITE_MARKS[site["type"]]
