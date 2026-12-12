@@ -10,6 +10,7 @@ extends Node3D
 
 const ResourceNode := preload("res://scripts/resource_node.gd")
 const Sites := preload("res://scripts/sites.gd")
+const WreckKit := preload("res://scripts/wreck_kit.gd")
 const Layout := preload("res://scripts/world_layout.gd")
 
 const WORLD_SIZE := 2000.0
@@ -29,7 +30,7 @@ const BLOCK := 4
 const EXPAND_RANGE := 200.0
 const COLLAPSE_RANGE := 260.0
 # Pasos en que se prepara un trozo (ver _load_step).
-const LOAD_STEPS := 12
+const LOAD_STEPS := 13
 const HEIGHT := 6.0
 const START_AREA := 160.0
 # Montañas: empiezan a MOUNTAIN_START metros del centro y crecen hasta MOUNTAIN_FULL.
@@ -617,8 +618,10 @@ func _load_step(key: Vector2i) -> void:
 				_place_resources(chunk, chunk["detail"], center, work["rng"])
 				_avoid = {}
 		10:
-			_build_site(chunk, chunk["detail"], key)
+			_build_site(chunk, chunk["detail"], key, work, 0)
 		11:
+			_build_site(chunk, chunk["detail"], key, work, 1)
+		12:
 			work.clear()
 	chunk["stage"] += 1
 	chunk["load_ms"] += (Time.get_ticks_usec() - t) / 1000.0
@@ -865,24 +868,41 @@ func _carve(x: float, z: float, h: float) -> float:
 	return h
 
 
-func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i) -> void:
+## Construye el sitio recóndito del trozo. Cuevas y restos de nave son lo más
+## caro de un trozo y se hacen en dos pasos (part 0 y 1) para no pasar del
+## presupuesto de un fotograma; el resto de sitios se hace entero en el 0.
+func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int) -> void:
 	var site: Dictionary = chunk["site"]
 	if site.is_empty():
 		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([key.x, key.y, "contenido"]) + world_seed * 1299709
-	var id := "%s_%d_%d" % [site["type"], key.x, key.y]
+	var kind := String(site["type"])
+	var split: bool = kind == "cueva" or (kind == "nave" and not site.get("big", false))
+	if part == 1 and not split:
+		return
+	var id := "%s_%d_%d" % [kind, key.x, key.y]
+	if part == 0:
+		var first := RandomNumberGenerator.new()
+		first.seed = hash([key.x, key.y, "contenido"]) + world_seed * 1299709
+		work["site_rng"] = first
+	var rng: RandomNumberGenerator = work["site_rng"]
 	var node: Node3D
-	match String(site["type"]):
+	match kind:
 		"cueva":
-			node = Sites.cave(world, site, chunk["center"], id, _boulder_mesh, rng)
+			if part == 0:
+				work["site_state"] = Sites.cave_shell(world, site, chunk["center"], id, _boulder_mesh, rng)
+				return
+			node = Sites.cave_contents(work["site_state"])
 		"nave":
 			if site.get("big", false):
 				node = Sites.main_ship(world, site["pos"], site["rot"], chunk["center"], id, rng)
+			elif part == 0:
+				work["site_state"] = WreckKit.begin(world, int(site.get("wreck", 0)), site["pos"], site["rot"], chunk["center"], id, rng)
+				return
 			else:
-				node = Sites.wreck(world, site["pos"], site["rot"], chunk["center"], id, rng, int(site.get("wreck", 0)))
+				node = WreckKit.finish(work["site_state"], int(site.get("wreck", 0)))
 		"crater":
 			node = Sites.crater(world, site["pos"], site["rot"], chunk["center"], _boulder_mesh, rng)
+	work.erase("site_state")
 	detail.add_child(node)
 
 

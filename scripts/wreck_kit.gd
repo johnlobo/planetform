@@ -28,6 +28,7 @@ class Ctx:
 	var rng: RandomNumberGenerator
 	var id := ""
 	var k := 1.0 # tamaño del resto (±20 %)
+	var tail := 4.0 # hasta dónde llega la pieza por detrás, para el surco
 	var hull: StandardMaterial3D
 	var burnt: StandardMaterial3D
 	var stripe: StandardMaterial3D
@@ -38,6 +39,13 @@ class Ctx:
 ## Construye el resto número "rank" (0 el más lejano de la nave, 5 el más
 ## cercano). "pos" ya apunta con X en la dirección de la estela.
 static func build(world: Node3D, rank: int, pos: Vector3, rot: float, center: Vector3, id: String, rng: RandomNumberGenerator) -> Node3D:
+	return finish(begin(world, rank, pos, rot, center, id, rng), rank)
+
+
+## Primera mitad: la pieza principal. Va separada de finish (chatarra, surco y
+## fusión de mallas) para repartirlas en dos fotogramas; el orden de lo que se
+## saca de "rng" es el mismo que si fuera una sola función.
+static func begin(world: Node3D, rank: int, pos: Vector3, rot: float, center: Vector3, id: String, rng: RandomNumberGenerator) -> Ctx:
 	var c := Ctx.new()
 	c.world = world
 	c.pos = pos
@@ -58,7 +66,7 @@ static func build(world: Node3D, rank: int, pos: Vector3, rot: float, center: Ve
 	c.glass.albedo_color = Color(0.5, 0.75, 1.0, 0.12)
 	c.glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	c.glass.roughness = 0.1
-	var tail := 4.0 # hasta dónde llega la pieza por detrás, para el surco
+	var tail := 4.0
 	match rank:
 		0:
 			tail = _scrap_pile(c)
@@ -72,8 +80,14 @@ static func build(world: Node3D, rank: int, pos: Vector3, rot: float, center: Ve
 			tail = _cabin(c)
 		_:
 			tail = _engine_and_hull(c)
+	c.tail = tail
+	return c
+
+
+## Segunda mitad: chatarra suelta, surco de arrastre y mallas fusionadas.
+static func finish(c: Ctx, rank: int) -> Node3D:
 	_scatter(c, rank)
-	_furrow(c, tail)
+	_furrow(c, c.tail)
 	MeshMerge.merge(c.solid, c.parts)
 	return c.root
 

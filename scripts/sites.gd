@@ -69,6 +69,13 @@ static func _palette(kind: String) -> Dictionary:
 ## el nodo para añadir al trozo, ya colocado respecto a "center". "site"
 ## trae la clase ("kind") y el tamaño ("r", "h", "elong").
 static func cave(world: Node3D, site: Dictionary, center: Vector3, id: String, boulder: Mesh, rng: RandomNumberGenerator) -> Node3D:
+	return cave_contents(cave_shell(world, site, center, id, boulder, rng))
+
+
+## Primera mitad de la cueva (la roca y su colisión), que es lo más caro. Va
+## separada de cave_contents para repartirlas en dos fotogramas; el orden de
+## lo que se saca de "rng" es el mismo que si fuera una sola función.
+static func cave_shell(world: Node3D, site: Dictionary, center: Vector3, id: String, boulder: Mesh, rng: RandomNumberGenerator) -> Dictionary:
 	var pos: Vector3 = site["pos"]
 	var rot: float = site["rot"]
 	var r: float = site.get("r", CAVE_RADIUS)
@@ -123,6 +130,24 @@ static func cave(world: Node3D, site: Dictionary, center: Vector3, id: String, b
 	collision.shape = shape
 	body.add_child(collision)
 	root.add_child(body)
+	return {"world": world, "site": site, "id": id, "boulder": boulder, "rng": rng, "root": root, "pos": pos,
+		"basis": basis, "r": r, "h": h, "elong": elong, "pal": pal}
+
+
+## Segunda mitad de la cueva: vetas, luces, caja, decoración y rocas de la entrada.
+static func cave_contents(state: Dictionary) -> Node3D:
+	var world: Node3D = state["world"]
+	var site: Dictionary = state["site"]
+	var id: String = state["id"]
+	var boulder: Mesh = state["boulder"]
+	var rng: RandomNumberGenerator = state["rng"]
+	var root: Node3D = state["root"]
+	var pos: Vector3 = state["pos"]
+	var basis: Basis = state["basis"]
+	var r: float = state["r"]
+	var h: float = state["h"]
+	var elong: float = state["elong"]
+	var pal: Dictionary = state["pal"]
 
 	# Titanio en las paredes y cristales de cuarzo al fondo, que dan algo de luz.
 	var taken := []

@@ -15,6 +15,7 @@ const Rivers := preload("res://scripts/rivers.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Rover := preload("res://scripts/rover.gd")
 const Capsule := preload("res://scripts/capsule.gd")
+const Warmup := preload("res://scripts/warmup.gd")
 
 const WORLD_SIZE := Terrain.WORLD_SIZE
 # Depósitos de la zona del principio; el resto del mapa tiene los suyos por trozos.
@@ -126,6 +127,9 @@ func _ready() -> void:
 	Game.stage_changed.connect(_on_stage_reached)
 	if loaded:
 		_on_stage_changed(Game.stage)
+	# Dibuja una vez cada material y luz detrás de una pantalla de carga, para
+	# que los shaders no se compilen con tirones durante la partida.
+	await Warmup.run(self)
 	# Tras pulsar "Nueva partida" se entra directamente a jugar.
 	if Game.skip_title:
 		Game.skip_title = false

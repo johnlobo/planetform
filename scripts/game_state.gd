@@ -426,8 +426,9 @@ var sheltered := false
 # Posición del jugador leída de la partida guardada, o null si no hay.
 var player_position = null
 var _autosave_timer := 0.0
-## Calidad de las sombras: índice de SHADOW_NAMES. Por defecto, bajas.
-var shadow_quality := 1
+## Calidad de las sombras: índice de SHADOW_NAMES. Por defecto, bajas; en el
+## navegador, apagadas (una base grande baja de 60 a unos 36 FPS con ellas).
+var shadow_quality := 0 if OS.has_feature("web") else 1
 var _skip_next_load := false
 # true tras empezar una nueva partida, para no volver a la pantalla de título.
 var skip_title := false

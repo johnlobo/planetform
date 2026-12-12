@@ -160,7 +160,7 @@ El proyecto usa el renderizador **Compatibility** para que la misma versión fun
 - Etapas: Roca muerta (0 %) → Primera neblina (20 %) → Deshielo (50 %, hielo que se funde, lagos, musgo) → Lluvias (75 %, nubes, lluvia, bosques) → Habitable (100 %).
 
 La partida se guarda sola cada 15 segundos, al cambiar de etapa, al cerrar la ventana, al perder el foco y, en el navegador, al ocultar la pestaña.
-Al arrancar sale el menú principal: **Continuar partida** carga lo guardado y **Nueva partida** (pide confirmación) la borra y empieza de cero. Con **Esc** se abre el mismo menú como pausa, siempre que no haya otro menú abierto (entonces Esc solo lo cierra). En el menú de pausa hay un botón para cambiar las sombras (bajas por defecto, altas o sin sombras); se guarda aparte de la partida.
+Al arrancar sale el menú principal: **Continuar partida** carga lo guardado y **Nueva partida** (pide confirmación) la borra y empieza de cero. Con **Esc** se abre el mismo menú como pausa, siempre que no haya otro menú abierto (entonces Esc solo lo cierra). En el menú de pausa hay un botón para cambiar las sombras (bajas por defecto en PC y apagadas en el navegador, altas o sin sombras); se guarda aparte de la partida. Al arrancar hay una pantalla de carga breve en la que se precalientan los materiales y luces para evitar tirones en la primera partida.
 Se guarda en `user://partida.json` (en el escritorio, la carpeta de datos de usuario de Godot; en el navegador, el almacenamiento del navegador).
 
 Todos los sonidos (pasos, recoger, craftear, colocar, avisos, viento, lluvia) se generan por código al arrancar en `scripts/sound.gd`, sin archivos de audio ni licencias. El viento sopla más fuerte de noche.
