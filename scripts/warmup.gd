@@ -5,6 +5,8 @@ extends Node
 
 const Machine := preload("res://scripts/machine.gd")
 const Module := preload("res://scripts/module.gd")
+const Sites := preload("res://scripts/sites.gd")
+const WreckKit := preload("res://scripts/wreck_kit.gd")
 
 const FRAMES := 3
 const COLUMNS := 8
@@ -54,6 +56,10 @@ static func run(world: Node3D) -> void:
 		var local := Vector3((n % COLUMNS - (COLUMNS - 1) / 2.0) * SPACING, -2.0, -DISTANCE - (n / COLUMNS) * ROW_GAP)
 		item.global_position = origin * local
 		item.set_process(false)
+	# Una cueva de cada clase, los restos de nave y un cráter, hechos con los
+	# mismos generadores del juego: sus materiales (roca a dos caras, grietas
+	# que brillan, cristales, luz de cueva) son lo que más tarda en compilarse.
+	await _add_sites(world, holder, origin)
 	# Las luces: una de punto, como las de techo y farolas, y la linterna.
 	var omni := OmniLight3D.new()
 	omni.omni_range = 40.0
@@ -84,3 +90,31 @@ static func run(world: Node3D) -> void:
 		flashlight.visible = flashlight_was
 	holder.queue_free()
 	cover.queue_free()
+
+
+## Cuevas, restos y cráter delante de la cámara. Lo que se saca de deco_rng
+## (que usan los depósitos) se restaura al final para que los depósitos y
+## posiciones del mapa no cambien.
+static func _add_sites(world: Node3D, holder: Node3D, origin: Transform3D) -> void:
+	var tree := world.get_tree()
+	var deco_state: int = world.deco_rng.state
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1
+	var boulder: Mesh = world.land._boulder_mesh
+	# Las cuevas, más lejos (son grandes); luego restos y cráter más cerca.
+	var kinds := ["lava", "hielo", "falda"]
+	for n in kinds.size():
+		var at := origin * Vector3((n - 1) * 36.0, 0.0, -75.0)
+		var site := {"pos": Vector3(at.x, world.surface_height(at.x, at.z), at.z), "rot": 0.0, "kind": kinds[n],
+			"r": 11.0, "h": 6.0, "elong": 1.3}
+		holder.add_child(Sites.cave(world, site, Vector3.ZERO, "warmup_cave", boulder, rng))
+		await tree.process_frame
+	for rank in 6:
+		var at := origin * Vector3((rank % 3 - 1) * 18.0, 0.0, -38.0 - (rank / 3) * 22.0)
+		var pos := Vector3(at.x, world.surface_height(at.x, at.z), at.z)
+		holder.add_child(WreckKit.build(world, rank, pos, 0.0, Vector3.ZERO, "warmup_wreck", rng))
+		await tree.process_frame
+	var crater_at := origin * Vector3(0.0, 0.0, -30.0)
+	var crater_pos := Vector3(crater_at.x, world.surface_height(crater_at.x, crater_at.z), crater_at.z)
+	holder.add_child(Sites.crater(world, crater_pos, 0.0, Vector3.ZERO, boulder, rng))
+	world.deco_rng.state = deco_state
