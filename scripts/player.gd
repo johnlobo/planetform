@@ -139,6 +139,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			target.use()
 		elif target and target.has_method("open_crate"):
 			target.open_crate()
+		elif target and target.has_method("read_log"):
+			target.read_log()
 	elif event.is_action_pressed("flashlight"):
 		Game.toggle_flashlight()
 
@@ -408,6 +410,8 @@ func _interact() -> void:
 				target.use()
 			elif target and target.has_method("open_crate"):
 				target.open_crate()
+			elif target and target.has_method("read_log"):
+				target.read_log()
 			elif target and target.has_method("harvest"):
 				_mining = true # sigue en _update_mining mientras no se suelte
 
