@@ -247,7 +247,8 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause") \
 				or (event.is_action_pressed("map") and _open_panel == map_panel) \
 				or (event.is_action_pressed("inventory") and _open_panel == inventory_panel) \
-				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel] or is_fabricator)) or right_click:
+				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel] or is_fabricator)) \
+				or (event.is_action_pressed("tool_construir") and _open_panel == menu_panel and not is_fabricator) or right_click:
 			_close_panel()
 			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("inventory") and not get_tree().paused and not Game.placing:
@@ -892,7 +893,7 @@ func _show_menu(mode: String, section := "") -> void:
 	_menu_mode = mode
 	var fabricate := mode == "fabricate"
 	menu_heading.text = "Fabricador" if fabricate else "Construir"
-	menu_close_hint.text = "E, clic derecho o Esc para cerrar" if fabricate else "Clic derecho o Esc para cerrar"
+	menu_close_hint.text = "E, clic derecho o Esc para cerrar" if fabricate else "2, clic derecho o Esc para cerrar"
 	fab_box.visible = fabricate
 	_fab_time = 0.0
 	var height := 0.0
