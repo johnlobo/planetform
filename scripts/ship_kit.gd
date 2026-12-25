@@ -16,6 +16,7 @@ const MeshMerge := preload("res://scripts/mesh_merge.gd")
 const Scrap := preload("res://scripts/scrap.gd")
 const ShipLog := preload("res://scripts/ship_log.gd")
 const ShipLight := preload("res://scripts/ship_light.gd")
+const ModelParts := preload("res://scripts/model_parts.gd")
 
 const R := 5.8 # radio del tubo (decágono)
 const T := 0.25 # grosor de los paneles
@@ -54,7 +55,8 @@ class Ctx:
 	var rng: RandomNumberGenerator
 	var id := ""
 	var trozo := ""
-	var rooms := {} # nombre -> {"node": Node3D, "parts": Array}
+	var rooms := {} # nombre -> {"node": Node3D, "parts": Array, "models": Dictionary}
+	var models := {} # piezas de models/*.glb de la sala actual (ModelParts)
 	var room: Node3D
 	var parts: Array
 	var hull: StandardMaterial3D
@@ -71,6 +73,20 @@ class Ctx:
 	var lamp: StandardMaterial3D
 	var glass: StandardMaterial3D
 	var beam: StandardMaterial3D
+
+
+## Pata y pie del tren de aterrizaje bajo "top" (sistema del casco): la pata se
+## estira hasta el suelo del terreno (que aquí ya está excavado y con su
+## berma). No pone nada si el suelo queda demasiado cerca o demasiado lejos.
+static func _landing_gear(c: Ctx, top: Vector3) -> void:
+	var root_top := c.frame * top
+	var spot := c.pos + Basis(Vector3.UP, c.root.rotation.y) * root_top
+	var ground: float = c.world.surface_height(spot.x, spot.z) - c.pos.y
+	var length: float = root_top.y - ground
+	if length < 0.5 or length > 8.0:
+		return
+	_model_root(c, "nave_tren_pata", Transform3D(Basis.from_scale(Vector3(1.0, length, 1.0)), root_top))
+	_model_root(c, "nave_tren_pie", Transform3D(Basis.IDENTITY, Vector3(root_top.x, ground, root_top.z)))
 
 
 ## Cabe en un fotograma cada parte: begin (casco), middle (rampa, bodega y
@@ -145,11 +161,19 @@ static func begin(world: Node3D, pos: Vector3, rot: float, center: Vector3, id: 
 	for x in [-7.5, 0.5, 13.0]:
 		_cyl(c, _xf(Vector3(x, 0, 0), Vector3(0, 0, 90)), 6.05, 6.05, 1.4, c.stripe, 10, false)
 	var wing_a := _xf(Vector3(6.0, -2.0, 10.0), Vector3(0, 14, -10))
-	_box(c, wing_a, Vector3(9.0, 0.5, 16.0), c.hull)
+	if not _model(c, "nave_ala_a", wing_a):
+		_box(c, wing_a, Vector3(9.0, 0.5, 16.0), c.hull)
 	_collide_box(c, wing_a, Vector3(9.0, 0.5, 16.0))
 	var wing_b := _xf(Vector3(7.0, -2.0, -9.0), Vector3(0, -20, 12))
-	_box(c, wing_b, Vector3(7.0, 0.5, 8.0), c.burnt)
+	if not _model(c, "nave_ala_b", wing_b):
+		_box(c, wing_b, Vector3(7.0, 0.5, 8.0), c.burnt)
 	_collide_box(c, wing_b, Vector3(7.0, 0.5, 8.0))
+	# Motores sobre las alas, trenes de aterrizaje debajo y la antena del techo.
+	_model(c, "nave_motor", wing_a * _xf(Vector3(0.5, 1.55, 4.5), Vector3.ZERO))
+	_model(c, "nave_motor", wing_b * _xf(Vector3(0.3, 1.55, -1.5), Vector3(0, 8, 0)))
+	_landing_gear(c, wing_a * Vector3(0.0, -0.25, 5.0))
+	_landing_gear(c, wing_b * Vector3(0.0, -0.25, -2.0))
+	_model(c, "nave_antena_techo", _xf(Vector3(-10.0, 5.62, 0.0), Vector3.ZERO))
 	_box(c, _xf(Vector3(15.5, 7.0, 0), Vector3(0, 0, 18)), Vector3(6.0, 7.0, 0.5), c.burnt)
 	# Dientes de chapa doblados hacia dentro en el borde de la brecha.
 	for z in [-1.2, 0.0, 1.2]:
@@ -202,9 +226,10 @@ static func _cargo_hold(c: Ctx) -> void:
 	_container(c, _xf(Vector3(7.6, DECK + 1.0, -3.3), Vector3(0, 8, 90)))
 	for shelf in [[Vector3(6.4, DECK + 0.35, 3.4), Vector3(0, 12, 24)], [Vector3(8.8, DECK + 0.2, 3.8), Vector3(0, -30, 8)]]:
 		var xf := _xf(shelf[0], shelf[1])
-		_box(c, xf, Vector3(2.6, 0.08, 0.7), c.burnt)
-		_box(c, xf * _xf(Vector3(-1.2, 0.5, 0), Vector3.ZERO), Vector3(0.08, 1.0, 0.7), c.burnt)
-		_box(c, xf * _xf(Vector3(1.2, 0.5, 0), Vector3.ZERO), Vector3(0.08, 1.0, 0.7), c.burnt)
+		if not _model(c, "nave_estanteria", xf):
+			_box(c, xf, Vector3(2.6, 0.08, 0.7), c.burnt)
+			_box(c, xf * _xf(Vector3(-1.2, 0.5, 0), Vector3.ZERO), Vector3(0.08, 1.0, 0.7), c.burnt)
+			_box(c, xf * _xf(Vector3(1.2, 0.5, 0), Vector3.ZERO), Vector3(0.08, 1.0, 0.7), c.burnt)
 		_collide_box(c, xf, Vector3(2.6, 0.5, 0.7))
 	_mesh(c, Transform3D(Basis.from_scale(Vector3(3.2, 0.5, 3.0)), Vector3(15.2, DECK, -0.3)), _sphere(1.0, 8), c.sand)
 	# Luz de emergencia roja (y su lámpara) y el haz de sol de la brecha.
@@ -268,18 +293,23 @@ static func _engine_room(c: Ctx) -> void:
 	_use(c, "maquinas")
 	var z := 3.0
 	var base := DECK + 1.3
-	_cyl(c, _xf(Vector3(-1.2, base, z), Vector3.ZERO), 0.95, 1.05, 2.6, c.reactor, 10)
-	_cyl(c, _xf(Vector3(-1.2, base, z), Vector3.ZERO), 1.12, 1.12, 0.25, c.dark, 10)
-	_cyl(c, _xf(Vector3(-1.2, base + 1.7, z), Vector3.ZERO), 0.2, 0.2, 1.2, c.dark, 6)
+	if not _model(c, "nave_reactor", _xf(Vector3(-1.2, base, z), Vector3.ZERO)):
+		_cyl(c, _xf(Vector3(-1.2, base, z), Vector3.ZERO), 0.95, 1.05, 2.6, c.reactor, 10)
+		_cyl(c, _xf(Vector3(-1.2, base, z), Vector3.ZERO), 1.12, 1.12, 0.25, c.dark, 10)
+		_cyl(c, _xf(Vector3(-1.2, base + 1.7, z), Vector3.ZERO), 0.2, 0.2, 1.2, c.dark, 6)
 	_collide_cyl(c, _xf(Vector3(-1.2, base, z), Vector3.ZERO), 1.1, 2.6)
 	# Tuberías a lo largo de la pared, un depósito y cajas de control.
-	_cyl(c, _xf(Vector3(0.0, DECK + 2.5, 4.35), Vector3(0, 0, 90)), 0.16, 0.16, 9.6, c.burnt, 6)
-	_cyl(c, _xf(Vector3(0.0, DECK + 1.6, 4.45), Vector3(0, 0, 90)), 0.1, 0.1, 9.6, c.dark, 6)
-	_cyl(c, _xf(Vector3(1.9, DECK + 0.8, 2.0), Vector3.ZERO), 0.65, 0.65, 1.6, c.hull, 8)
+	if not _model(c, "nave_tuberias", _xf(Vector3(0.0, DECK, 4.45), Vector3.ZERO)):
+		_cyl(c, _xf(Vector3(0.0, DECK + 2.5, 4.35), Vector3(0, 0, 90)), 0.16, 0.16, 9.6, c.burnt, 6)
+		_cyl(c, _xf(Vector3(0.0, DECK + 1.6, 4.45), Vector3(0, 0, 90)), 0.1, 0.1, 9.6, c.dark, 6)
+	if not _model(c, "nave_deposito", _xf(Vector3(1.9, DECK + 0.8, 2.0), Vector3.ZERO)):
+		_cyl(c, _xf(Vector3(1.9, DECK + 0.8, 2.0), Vector3.ZERO), 0.65, 0.65, 1.6, c.hull, 8)
 	_collide_cyl(c, _xf(Vector3(1.9, DECK + 0.8, 2.0), Vector3.ZERO), 0.65, 1.6)
 	for x in [-4.2, 4.2]:
-		_wall(c, Vector3(x, DECK + 0.6, 4.3), Vector3.ZERO, Vector3(1.0, 1.2, 0.7), c.dark)
-		_box(c, _xf(Vector3(x, DECK + 0.9, 3.93), Vector3(-15, 0, 0)), Vector3(0.7, 0.4, 0.05), c.screen)
+		var cabinet := _model(c, "nave_caja_control", _xf(Vector3(x, DECK, 4.3), Vector3.ZERO))
+		_wall(c, Vector3(x, DECK + 0.6, 4.3), Vector3.ZERO, Vector3(1.0, 1.2, 0.7), c.dark, not cabinet)
+		if not cabinet:
+			_box(c, _xf(Vector3(x, DECK + 0.9, 3.93), Vector3(-15, 0, 0)), Vector3(0.7, 0.4, 0.05), c.screen)
 	_light(c, "reactor", Vector3(-1.2, DECK + 2.3, 3.0), Color(0.3, 0.55, 1.0), 1.3, 8.0)
 	_crate(c, 2, 3.5, 3.6)
 	_merge(c, "maquinas")
@@ -289,15 +319,20 @@ static func _laboratory(c: Ctx) -> void:
 	_use(c, "laboratorio")
 	for x in [-3.2, 1.8]:
 		var top := _xf(Vector3(x, DECK + 0.9, -2.0), Vector3.ZERO)
-		_box(c, top, Vector3(2.2, 0.1, 0.9), c.inner)
-		for leg in [Vector3(-1.0, 0, -0.35), Vector3(1.0, 0, -0.35), Vector3(-1.0, 0, 0.35), Vector3(1.0, 0, 0.35)]:
-			_box(c, _xf(Vector3(x, DECK + 0.45, -2.0) + leg, Vector3.ZERO), Vector3(0.08, 0.9, 0.08), c.dark)
+		var table := _model(c, "nave_mesa_a" if x < 0.0 else "nave_mesa_b", _xf(Vector3(x, DECK, -2.0), Vector3.ZERO))
+		if not table:
+			_box(c, top, Vector3(2.2, 0.1, 0.9), c.inner)
+			for leg in [Vector3(-1.0, 0, -0.35), Vector3(1.0, 0, -0.35), Vector3(-1.0, 0, 0.35), Vector3(1.0, 0, 0.35)]:
+				_box(c, _xf(Vector3(x, DECK + 0.45, -2.0) + leg, Vector3.ZERO), Vector3(0.08, 0.9, 0.08), c.dark)
+			# Instrumentos sobre las mesas.
+			if x < 0.0:
+				_box(c, _xf(Vector3(-3.6, DECK + 1.15, -2.0), Vector3(0, 20, 0)), Vector3(0.5, 0.4, 0.4), c.dark)
+			else:
+				_box(c, _xf(Vector3(2.3, DECK + 1.2, -2.1), Vector3(0, -15, 0)), Vector3(0.4, 0.5, 0.3), c.screen)
 		_collide_box(c, top * _xf(Vector3(0, -0.45, 0), Vector3.ZERO), Vector3(2.2, 0.95, 0.9))
-	# Instrumentos sobre las mesas.
-	_box(c, _xf(Vector3(-3.6, DECK + 1.15, -2.0), Vector3(0, 20, 0)), Vector3(0.5, 0.4, 0.4), c.dark)
-	_box(c, _xf(Vector3(2.3, DECK + 1.2, -2.1), Vector3(0, -15, 0)), Vector3(0.4, 0.5, 0.3), c.screen)
 	# Vitrina con los cristales rotos y tubos con plantas secas.
-	_wall(c, Vector3(3.9, DECK + 1.0, -4.3), Vector3.ZERO, Vector3(1.4, 2.0, 0.5), c.dark)
+	var cabinet := _model(c, "nave_vitrina", _xf(Vector3(3.9, DECK, -4.3), Vector3(0, 180, 0)))
+	_wall(c, Vector3(3.9, DECK + 1.0, -4.3), Vector3.ZERO, Vector3(1.4, 2.0, 0.5), c.dark, not cabinet)
 	_transparent_box(c, _xf(Vector3(3.9, DECK + 1.1, -3.98), Vector3(8, 0, 6)), Vector3(1.2, 1.6, 0.04))
 	_transparent_box(c, _xf(Vector3(3.2, DECK + 0.25, -3.5), Vector3(0, 30, 70)), Vector3(0.5, 0.3, 0.04))
 	var plant := StandardMaterial3D.new()
@@ -327,18 +362,23 @@ static func _bridge(c: Ctx) -> void:
 	_use(c, "puente")
 	_floor(c, CONSOLE_X, DOOR_A, 9.3)
 	# Panel de mandos delante, con pantallas inclinadas que brillan poco.
-	_wall(c, Vector3(CONSOLE_X + 0.5, DECK + 0.55, 0.0), Vector3.ZERO, Vector3(1.0, 1.1, 9.8), c.dark)
-	for z in [-3.0, 0.0, 3.0]:
-		_box(c, _xf(Vector3(CONSOLE_X + 0.55, DECK + 1.3, z), Vector3(0, 0, 25)), Vector3(0.08, 0.7, 2.2), c.screen)
+	var panel := _model(c, "nave_panel_mandos", _xf(Vector3(CONSOLE_X + 0.5, DECK, 0.0), Vector3.ZERO))
+	_wall(c, Vector3(CONSOLE_X + 0.5, DECK + 0.55, 0.0), Vector3.ZERO, Vector3(1.0, 1.1, 9.8), c.dark, not panel)
+	if not panel:
+		for z in [-3.0, 0.0, 3.0]:
+			_box(c, _xf(Vector3(CONSOLE_X + 0.55, DECK + 1.3, z), Vector3(0, 0, 25)), Vector3(0.08, 0.7, 2.2), c.screen)
 	# Tres asientos mirando al parabrisas.
 	for z in [-2.6, 0.0, 2.6]:
 		var seat := _xf(Vector3(-13.6, DECK + 0.4, z), Vector3(0, c.rng.randf_range(-8, 8), 0))
-		_box(c, seat, Vector3(0.8, 0.5, 0.8), c.seat)
-		_box(c, seat * _xf(Vector3(0.4, 0.55, 0), Vector3(0, 0, 8)), Vector3(0.12, 1.0, 0.8), c.seat)
+		if not _model(c, "nave_asiento", seat):
+			_box(c, seat, Vector3(0.8, 0.5, 0.8), c.seat)
+			_box(c, seat * _xf(Vector3(0.4, 0.55, 0), Vector3(0, 0, 8)), Vector3(0.12, 1.0, 0.8), c.seat)
 		_collide_box(c, seat * _xf(Vector3(0.1, 0.4, 0), Vector3.ZERO), Vector3(1.0, 1.4, 0.8))
 	# Consolas de pared y la bitácora, que se lee con E.
-	_wall(c, Vector3(-9.5, DECK + 0.5, -4.3), Vector3.ZERO, Vector3(3.2, 1.0, 0.7), c.dark)
-	_box(c, _xf(Vector3(-9.5, DECK + 1.1, -4.1), Vector3(-40, 0, 0)), Vector3(2.6, 0.04, 0.5), c.screen)
+	var wall_console := _model(c, "nave_consola_pared", _xf(Vector3(-9.5, DECK, -4.3), Vector3.ZERO))
+	_wall(c, Vector3(-9.5, DECK + 0.5, -4.3), Vector3.ZERO, Vector3(3.2, 1.0, 0.7), c.dark, not wall_console)
+	if not wall_console:
+		_box(c, _xf(Vector3(-9.5, DECK + 1.1, -4.1), Vector3(-40, 0, 0)), Vector3(2.6, 0.04, 0.5), c.screen)
 	_log_console(c, Vector3(-13.2, DECK, 4.1))
 	_crate(c, 4, -6.9, 3.9)
 	_crate(c, 5, -15.3, -3.9)
@@ -352,33 +392,36 @@ static func _bridge(c: Ctx) -> void:
 static func _log_console(c: Ctx, at: Vector3) -> void:
 	var body := ShipLog.new()
 	body.transform = c.frame * Transform3D(Basis(Vector3.UP, 0.0), at)
-	var base := BoxMesh.new()
-	base.size = Vector3(1.4, 1.0, 0.7)
-	var base_part := MeshInstance3D.new()
-	base_part.mesh = base
-	base_part.material_override = c.dark
-	base_part.position = Vector3(0, 0.5, 0)
-	body.add_child(base_part)
-	var amber := StandardMaterial3D.new()
-	amber.albedo_color = Color(0.4, 0.25, 0.05)
-	amber.emission_enabled = true
-	amber.emission = Color(1.0, 0.65, 0.15)
-	amber.emission_energy_multiplier = 0.9
-	var screen := BoxMesh.new()
-	screen.size = Vector3(1.2, 0.04, 0.5)
-	var screen_part := MeshInstance3D.new()
-	screen_part.mesh = screen
-	screen_part.material_override = amber
-	screen_part.position = Vector3(0, 1.08, -0.1)
-	screen_part.rotation_degrees.x = 40.0
-	body.add_child(screen_part)
+	var parts_by_code := []
+	if not ModelParts.attach("nave_bitacora", body, Transform3D.IDENTITY, INTERIOR_LAYER, INTERIOR_RANGE):
+		var base := BoxMesh.new()
+		base.size = Vector3(1.4, 1.0, 0.7)
+		var base_part := MeshInstance3D.new()
+		base_part.mesh = base
+		base_part.material_override = c.dark
+		base_part.position = Vector3(0, 0.5, 0)
+		body.add_child(base_part)
+		var amber := StandardMaterial3D.new()
+		amber.albedo_color = Color(0.4, 0.25, 0.05)
+		amber.emission_enabled = true
+		amber.emission = Color(1.0, 0.65, 0.15)
+		amber.emission_energy_multiplier = 0.9
+		var screen := BoxMesh.new()
+		screen.size = Vector3(1.2, 0.04, 0.5)
+		var screen_part := MeshInstance3D.new()
+		screen_part.mesh = screen
+		screen_part.material_override = amber
+		screen_part.position = Vector3(0, 1.08, -0.1)
+		screen_part.rotation_degrees.x = 40.0
+		body.add_child(screen_part)
+		parts_by_code = [base_part, screen_part]
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.4, 1.1, 0.7)
 	var col := CollisionShape3D.new()
 	col.shape = shape
 	col.position = Vector3(0, 0.55, 0)
 	body.add_child(col)
-	for part in [base_part, screen_part]:
+	for part: MeshInstance3D in parts_by_code:
 		part.layers = INTERIOR_LAYER
 		part.visibility_range_end = INTERIOR_RANGE
 	c.root.add_child(body)
@@ -437,21 +480,22 @@ static func _scrap(c: Ctx, n: int, at: Vector2, plate: bool) -> void:
 		return
 	body.transform = c.frame * Transform3D(Basis.from_euler(Vector3(0.05, c.rng.randf_range(0.0, TAU), 0.04)), Vector3(at.x, DECK + 0.05, at.y))
 	var dark := c.dark
-	var parts := []
-	if plate:
-		parts = [[Vector3(0, 0.04, 0), Vector3(1.3, 0.08, 0.9), c.hull], [Vector3(0.35, 0.09, 0), Vector3(0.28, 0.02, 0.9), c.stripe]]
-	else:
-		parts = [[Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.5), dark], [Vector3(0.05, 0.62, -0.1), Vector3(0.7, 0.04, 0.35), c.screen]]
-	for entry in parts:
-		var mesh := BoxMesh.new()
-		mesh.size = entry[1]
-		var part := MeshInstance3D.new()
-		part.mesh = mesh
-		part.material_override = entry[2]
-		part.position = entry[0]
-		part.layers = INTERIOR_LAYER
-		part.visibility_range_end = INTERIOR_RANGE
-		body.add_child(part)
+	if not ModelParts.attach("nave_chatarra_placa" if plate else "nave_chatarra_consola", body, Transform3D.IDENTITY, INTERIOR_LAYER, INTERIOR_RANGE):
+		var parts := []
+		if plate:
+			parts = [[Vector3(0, 0.04, 0), Vector3(1.3, 0.08, 0.9), c.hull], [Vector3(0.35, 0.09, 0), Vector3(0.28, 0.02, 0.9), c.stripe]]
+		else:
+			parts = [[Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.5), dark], [Vector3(0.05, 0.62, -0.1), Vector3(0.7, 0.04, 0.35), c.screen]]
+		for entry in parts:
+			var mesh := BoxMesh.new()
+			mesh.size = entry[1]
+			var part := MeshInstance3D.new()
+			part.mesh = mesh
+			part.material_override = entry[2]
+			part.position = entry[0]
+			part.layers = INTERIOR_LAYER
+			part.visibility_range_end = INTERIOR_RANGE
+			body.add_child(part)
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.0, 0.6, 0.8) if not plate else Vector3(1.3, 0.3, 0.9)
 	var col := CollisionShape3D.new()
@@ -511,20 +555,33 @@ static func _use(c: Ctx, name: String) -> void:
 	var node := Node3D.new()
 	node.name = name
 	c.root.add_child(node)
-	c.rooms[name] = {"node": node, "parts": []}
+	c.rooms[name] = {"node": node, "parts": [], "models": {}}
 	c.room = node
 	c.parts = c.rooms[name]["parts"]
+	c.models = c.rooms[name]["models"]
 
 
 ## Fusiona la sala en pocas mallas y pone sus capas y alcance.
 static func _merge(c: Ctx, name: String, only_near := true) -> void:
 	var node: Node3D = c.rooms[name]["node"]
 	MeshMerge.merge(node, c.rooms[name]["parts"])
+	ModelParts.flush(c.rooms[name]["models"], node)
 	for child in node.get_children():
 		if child is MeshInstance3D:
 			child.layers = INTERIOR_LAYER
 			if only_near:
 				child.visibility_range_end = INTERIOR_RANGE
+
+
+## Pone un modelo de models/ en la sala actual (xf en el sistema del casco).
+## false si no existe y hay que dibujar la forma por código.
+static func _model(c: Ctx, model: String, xf: Transform3D) -> bool:
+	return ModelParts.add(c.models, model, c.frame * xf)
+
+
+## Igual que _model, pero con xf ya en el sistema del sitio (sin el casco inclinado).
+static func _model_root(c: Ctx, model: String, xf: Transform3D) -> bool:
+	return ModelParts.add(c.models, model, xf)
 
 
 static func _xf(pos: Vector3, degrees: Vector3) -> Transform3D:
@@ -669,16 +726,18 @@ static func _floor(c: Ctx, x0: float, x1: float, width: float) -> void:
 
 ## Contenedor de carga volcado: caja con costillas y colisión.
 static func _container(c: Ctx, xf: Transform3D) -> void:
-	var rust := _material(Color(0.5, 0.28, 0.16), 0.2, 0.7)
-	_box(c, xf, Vector3(3.0, 2.0, 2.0), rust)
-	for x in [-1.0, 0.0, 1.0]:
-		_box(c, xf * _xf(Vector3(x, 0, 0), Vector3.ZERO), Vector3(0.08, 2.06, 2.06), c.dark)
+	if not _model(c, "resto_contenedor_oxido", xf):
+		var rust := _material(Color(0.5, 0.28, 0.16), 0.2, 0.7)
+		_box(c, xf, Vector3(3.0, 2.0, 2.0), rust)
+		for x in [-1.0, 0.0, 1.0]:
+			_box(c, xf * _xf(Vector3(x, 0, 0), Vector3.ZERO), Vector3(0.08, 2.06, 2.06), c.dark)
 	_collide_box(c, xf, Vector3(3.0, 2.0, 2.0))
 
 
-static func _wall(c: Ctx, pos: Vector3, degrees: Vector3, size: Vector3, mat: StandardMaterial3D) -> void:
+static func _wall(c: Ctx, pos: Vector3, degrees: Vector3, size: Vector3, mat: StandardMaterial3D, visible := true) -> void:
 	var xf := _xf(pos, degrees)
-	_box(c, xf, size, mat)
+	if visible:
+		_box(c, xf, size, mat)
 	_collide_box(c, xf, size)
 
 

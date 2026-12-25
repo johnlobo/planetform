@@ -8,6 +8,7 @@ extends RefCounted
 const LootCrate := preload("res://scripts/loot_crate.gd")
 const MeshMerge := preload("res://scripts/mesh_merge.gd")
 const Scrap := preload("res://scripts/scrap.gd")
+const ModelParts := preload("res://scripts/model_parts.gd")
 
 # Radio libre alrededor del centro para la chatarra suelta, según el resto.
 const CLEAR := [3.6, 3.8, 5.8, 6.2, 5.2, 7.2]
@@ -24,6 +25,7 @@ class Ctx:
 	var root: StaticBody3D
 	var solid: Node3D
 	var parts: Array = []
+	var models := {} # piezas de models/*.glb, juntas en una malla (ModelParts)
 	var crates: Array = [] # posiciones (x, z) de las cajas, para no poner chatarra encima
 	var rng: RandomNumberGenerator
 	var id := ""
@@ -89,6 +91,7 @@ static func finish(c: Ctx, rank: int) -> Node3D:
 	_scatter(c, rank)
 	_furrow(c, c.tail)
 	MeshMerge.merge(c.solid, c.parts)
+	ModelParts.flush(c.models, c.solid)
 	return c.root
 
 
@@ -97,17 +100,18 @@ static func finish(c: Ctx, rank: int) -> Node3D:
 ## Chatarra y mástil de antena caído: el resto del borde del salar.
 static func _scrap_pile(c: Ctx) -> float:
 	var asm := _on_ground(c, 0.0, 0.0, 0.0, 0.0)
-	# Mástil casi tumbado, apoyado en una placa, con su plato y travesaños.
-	var mast := asm * _xf(Vector3(0, 1.0, 0), Vector3(0, 0, -78))
-	_cyl(c, mast, 0.09, 0.09, 4.2, c.hull, 6)
-	_cyl(c, mast * _xf(Vector3(0.0, 1.9, 0.0), Vector3(0, 0, 90)), 0.55, 0.55, 0.06, c.hull, 8)
-	_box(c, mast * _xf(Vector3(0, 0.9, 0), Vector3.ZERO), Vector3(0.05, 0.05, 1.2), c.burnt)
-	_box(c, mast * _xf(Vector3(0, 0.0, 0), Vector3.ZERO), Vector3(0.05, 0.05, 0.9), c.burnt)
-	# Placas y una viga doblada fijas (no se desmontan).
-	_box(c, asm * _xf(Vector3(1.0, 0.45, 1.3), Vector3(8, 25, 20)), Vector3(1.4, 0.08, 1.0), c.hull)
-	_box(c, asm * _xf(Vector3(-0.7, 0.12, -1.1), Vector3(-6, 70, 4)), Vector3(1.2, 0.08, 0.8), c.burnt)
-	_box(c, asm * _xf(Vector3(1.8, 0.2, -0.4), Vector3(0, 40, 14)), Vector3(1.8, 0.12, 0.12), c.hull)
-	_box(c, asm * _xf(Vector3(2.3, 0.2, -0.9), Vector3(0, -20, 0)), Vector3(0.9, 0.12, 0.12), c.hull)
+	if not _model(c, "resto_chatarra", asm):
+		# Mástil casi tumbado, apoyado en una placa, con su plato y travesaños.
+		var mast := asm * _xf(Vector3(0, 1.0, 0), Vector3(0, 0, -78))
+		_cyl(c, mast, 0.09, 0.09, 4.2, c.hull, 6)
+		_cyl(c, mast * _xf(Vector3(0.0, 1.9, 0.0), Vector3(0, 0, 90)), 0.55, 0.55, 0.06, c.hull, 8)
+		_box(c, mast * _xf(Vector3(0, 0.9, 0), Vector3.ZERO), Vector3(0.05, 0.05, 1.2), c.burnt)
+		_box(c, mast * _xf(Vector3(0, 0.0, 0), Vector3.ZERO), Vector3(0.05, 0.05, 0.9), c.burnt)
+		# Placas y una viga doblada fijas (no se desmontan).
+		_box(c, asm * _xf(Vector3(1.0, 0.45, 1.3), Vector3(8, 25, 20)), Vector3(1.4, 0.08, 1.0), c.hull)
+		_box(c, asm * _xf(Vector3(-0.7, 0.12, -1.1), Vector3(-6, 70, 4)), Vector3(1.2, 0.08, 0.8), c.burnt)
+		_box(c, asm * _xf(Vector3(1.8, 0.2, -0.4), Vector3(0, 40, 14)), Vector3(1.8, 0.12, 0.12), c.hull)
+		_box(c, asm * _xf(Vector3(2.3, 0.2, -0.9), Vector3(0, -20, 0)), Vector3(0.9, 0.12, 0.12), c.hull)
 	_collide_box(c, asm * _xf(Vector3(1.0, 0.3, 1.3), Vector3(8, 25, 20)), Vector3(1.4, 0.5, 1.0))
 	_crate(c, c.id, asm * Vector3(-1.9, 0, 1.6))
 	return 5.0
@@ -117,16 +121,17 @@ static func _scrap_pile(c: Ctx) -> float:
 static func _tank(c: Ctx) -> float:
 	var asm := _on_ground(c, 0.0, 0.0, 0.0, 0.5) * _xf(Vector3.ZERO, Vector3(7, 0, 0))
 	var body := asm * _xf(Vector3(0, 1.0, 0), Vector3(0, 0, 90))
-	var tank_mat := _material(Color(0.46, 0.5, 0.42), 0.35, 0.6)
-	# Abollado: más aplastado a lo ancho que a lo alto.
-	var dented := Transform3D(body.basis * Basis.from_scale(Vector3(0.82, 1.0, 1.0)), body.origin)
-	_cyl(c, dented, 1.2, 1.2, 3.4, tank_mat, 9)
-	for end in [-1.7, 1.7]:
-		var cap := asm * _xf(Vector3(end, 1.0, 0), Vector3.ZERO)
-		_mesh(c, cap * Transform3D(Basis.from_scale(Vector3(0.5, 0.82, 1.0)), Vector3.ZERO), _sphere(1.2, 9), tank_mat)
-	for x in [-0.8, 0.9]:
-		_cyl(c, asm * _xf(Vector3(x, 1.0, 0), Vector3(0, 0, 90)) * Transform3D(Basis.from_scale(Vector3(0.82, 1.0, 1.0)), Vector3.ZERO), 1.25, 1.25, 0.22, c.stripe, 9)
-	_box(c, asm * _xf(Vector3(0.1, 2.0, 0.2), Vector3(0, 20, 0)), Vector3(0.5, 0.3, 0.5), c.dark)
+	if not _model(c, "resto_deposito", asm):
+		var tank_mat := _material(Color(0.46, 0.5, 0.42), 0.35, 0.6)
+		# Abollado: más aplastado a lo ancho que a lo alto.
+		var dented := Transform3D(body.basis * Basis.from_scale(Vector3(0.82, 1.0, 1.0)), body.origin)
+		_cyl(c, dented, 1.2, 1.2, 3.4, tank_mat, 9)
+		for end in [-1.7, 1.7]:
+			var cap := asm * _xf(Vector3(end, 1.0, 0), Vector3.ZERO)
+			_mesh(c, cap * Transform3D(Basis.from_scale(Vector3(0.5, 0.82, 1.0)), Vector3.ZERO), _sphere(1.2, 9), tank_mat)
+		for x in [-0.8, 0.9]:
+			_cyl(c, asm * _xf(Vector3(x, 1.0, 0), Vector3(0, 0, 90)) * Transform3D(Basis.from_scale(Vector3(0.82, 1.0, 1.0)), Vector3.ZERO), 1.25, 1.25, 0.22, c.stripe, 9)
+		_box(c, asm * _xf(Vector3(0.1, 2.0, 0.2), Vector3(0, 20, 0)), Vector3(0.5, 0.3, 0.5), c.dark)
 	_cyl_collide(c, body, 1.15, 3.4)
 	_stain(c, Vector3(0.8, 0, 1.0) * c.k, 3.2 * c.k)
 	_crate(c, c.id, asm * Vector3(0.6, 0, 2.7))
@@ -138,15 +143,16 @@ static func _containers(c: Ctx) -> float:
 	var rust := _material(Color(0.58, 0.3, 0.16), 0.2, 0.7)
 	var blue := _material(Color(0.2, 0.36, 0.56), 0.2, 0.7)
 	var a := _on_ground(c, -2.8, -2.4, 25.0, 0.1) * _xf(Vector3(0, 1.0, 0), Vector3(0, 0, 5))
-	_container(c, a, rust)
+	_container(c, a, rust, "resto_contenedor_oxido")
 	var b := _on_ground(c, 2.9, -2.9, -40.0, 0.6) * _xf(Vector3(0, 1.0, 0), Vector3(14, 0, 12))
-	_container(c, b, blue)
+	_container(c, b, blue, "resto_contenedor_azul")
 	# El reventado: sin frente ni suelo, con el techo medio caído.
 	var burst := _on_ground(c, 0.4, 3.2, 200.0, 0.0)
-	_box(c, burst * _xf(Vector3(-1.45, 1.0, 0), Vector3.ZERO), Vector3(0.1, 2.0, 2.0), rust)
-	_box(c, burst * _xf(Vector3(0, 1.0, -0.95), Vector3.ZERO), Vector3(3.0, 2.0, 0.1), rust)
-	_box(c, burst * _xf(Vector3(0, 1.0, 0.95), Vector3(8, 0, 0)), Vector3(3.0, 2.0, 0.1), rust)
-	_box(c, burst * _xf(Vector3(-0.5, 2.05, 0.1), Vector3(5, 0, -16)), Vector3(2.2, 0.1, 2.0), rust)
+	if not _model(c, "resto_contenedor_roto", burst):
+		_box(c, burst * _xf(Vector3(-1.45, 1.0, 0), Vector3.ZERO), Vector3(0.1, 2.0, 2.0), rust)
+		_box(c, burst * _xf(Vector3(0, 1.0, -0.95), Vector3.ZERO), Vector3(3.0, 2.0, 0.1), rust)
+		_box(c, burst * _xf(Vector3(0, 1.0, 0.95), Vector3(8, 0, 0)), Vector3(3.0, 2.0, 0.1), rust)
+		_box(c, burst * _xf(Vector3(-0.5, 2.05, 0.1), Vector3(5, 0, -16)), Vector3(2.2, 0.1, 2.0), rust)
 	_collide_box(c, burst * _xf(Vector3(-1.45, 1.0, 0), Vector3.ZERO), Vector3(0.1, 2.0, 2.0))
 	_collide_box(c, burst * _xf(Vector3(0, 1.0, -0.95), Vector3.ZERO), Vector3(3.0, 2.0, 0.1))
 	_collide_box(c, burst * _xf(Vector3(0, 1.0, 0.95), Vector3(8, 0, 0)), Vector3(3.0, 2.0, 0.1))
@@ -163,7 +169,9 @@ static func _containers(c: Ctx) -> float:
 ## Ala arrancada, clavada en diagonal, con la caja debajo del lado alto.
 static func _wing(c: Ctx) -> float:
 	var asm := _on_ground(c, 0.0, 0.0, 0.0, 0.0) * _xf(Vector3(0, 1.0, 0), Vector3(8, 0, -14))
-	_box(c, asm * _xf(Vector3(0, 0, -0.4), Vector3.ZERO), Vector3(9.0, 0.18, 2.4), c.hull)
+	var wing_model := _model(c, "resto_ala", asm)
+	if not wing_model:
+		_box(c, asm * _xf(Vector3(0, 0, -0.4), Vector3.ZERO), Vector3(9.0, 0.18, 2.4), c.hull)
 	_collide_box(c, asm, Vector3(9.0, 0.3, 3.2))
 	# Borde roto en dientes.
 	var x := -4.2
@@ -171,14 +179,15 @@ static func _wing(c: Ctx) -> float:
 		var length := c.rng.randf_range(0.25, 0.85)
 		_box(c, asm * _xf(Vector3(x, 0, 0.8 + length / 2.0), Vector3.ZERO), Vector3(1.0, 0.18, length), c.hull)
 		x += 1.2
-	_box(c, asm * _xf(Vector3(-2.0, 0.12, -1.0), Vector3.ZERO), Vector3(3.0, 0.1, 0.35), c.stripe)
-	_box(c, asm * _xf(Vector3(1.5, 0.12, -0.2), Vector3.ZERO), Vector3(0.3, 0.1, 0.3), c.burnt)
-	# La luz de posición rota, apagada.
-	var lamp := _material(Color(0.5, 0.06, 0.06), 0.0, 0.3)
-	lamp.emission_enabled = true
-	lamp.emission = Color(0.55, 0.04, 0.04)
-	lamp.emission_energy_multiplier = 0.5
-	_box(c, asm * _xf(Vector3(-4.4, 0.18, -1.4), Vector3.ZERO), Vector3(0.25, 0.2, 0.25), lamp)
+	if not wing_model:
+		_box(c, asm * _xf(Vector3(-2.0, 0.12, -1.0), Vector3.ZERO), Vector3(3.0, 0.1, 0.35), c.stripe)
+		_box(c, asm * _xf(Vector3(1.5, 0.12, -0.2), Vector3.ZERO), Vector3(0.3, 0.1, 0.3), c.burnt)
+		# La luz de posición rota, apagada.
+		var lamp := _material(Color(0.5, 0.06, 0.06), 0.0, 0.3)
+		lamp.emission_enabled = true
+		lamp.emission = Color(0.55, 0.04, 0.04)
+		lamp.emission_energy_multiplier = 0.5
+		_box(c, asm * _xf(Vector3(-4.4, 0.18, -1.4), Vector3.ZERO), Vector3(0.25, 0.2, 0.25), lamp)
 	_crate(c, c.id, _on_ground(c, -3.0, 0.4, 0.0, 0.0) * Vector3.ZERO)
 	return 6.0
 
@@ -187,12 +196,14 @@ static func _wing(c: Ctx) -> float:
 ## está detrás.
 static func _cabin(c: Ctx) -> float:
 	var asm := _on_ground(c, 0.0, 0.0, 0.0, 0.25) * _xf(Vector3.ZERO, Vector3(8, 0, -6))
-	_box(c, asm * _xf(Vector3(0, 0.075, 0), Vector3.ZERO), Vector3(3.6, 0.15, 2.5), c.dark)
-	for side in [-1.0, 1.0]:
-		_box(c, asm * _xf(Vector3(-0.1, 0.35, side * 1.2), Vector3.ZERO), Vector3(3.4, 0.7, 0.1), c.hull)
-		_box(c, asm * _xf(Vector3(-0.1, 1.85, side * 1.2), Vector3.ZERO), Vector3(3.4, 0.3, 0.1), c.hull)
-		for mx in [-1.7, -0.5, 0.7, 1.5]:
-			_box(c, asm * _xf(Vector3(mx, 1.275, side * 1.2), Vector3.ZERO), Vector3(0.1, 1.15, 0.12), c.dark)
+	var cabin_model := _model(c, "resto_cabina", asm)
+	if not cabin_model:
+		_box(c, asm * _xf(Vector3(0, 0.075, 0), Vector3.ZERO), Vector3(3.6, 0.15, 2.5), c.dark)
+		for side in [-1.0, 1.0]:
+			_box(c, asm * _xf(Vector3(-0.1, 0.35, side * 1.2), Vector3.ZERO), Vector3(3.4, 0.7, 0.1), c.hull)
+			_box(c, asm * _xf(Vector3(-0.1, 1.85, side * 1.2), Vector3.ZERO), Vector3(3.4, 0.3, 0.1), c.hull)
+			for mx in [-1.7, -0.5, 0.7, 1.5]:
+				_box(c, asm * _xf(Vector3(mx, 1.275, side * 1.2), Vector3.ZERO), Vector3(0.1, 1.15, 0.12), c.dark)
 	# El cristal solo de un lado: el otro está roto.
 	var pane := MeshInstance3D.new()
 	var pane_mesh := BoxMesh.new()
@@ -201,19 +212,20 @@ static func _cabin(c: Ctx) -> float:
 	pane.material_override = c.glass
 	pane.transform = asm * _xf(Vector3(-0.1, 1.275, -1.2), Vector3.ZERO)
 	c.solid.add_child(pane)
-	_box(c, asm * _xf(Vector3(-0.1, 2.05, 0), Vector3(0, 0, 3)), Vector3(3.6, 0.12, 2.6), c.hull)
-	_box(c, asm * _xf(Vector3(-1.85, 1.0, 0), Vector3.ZERO), Vector3(0.12, 2.0, 2.5), c.burnt)
-	_cyl(c, asm * _xf(Vector3(2.55, 1.05, 0), Vector3(0, 0, -90)), 0.15, 1.25, 1.6, c.burnt, 8)
-	# Asientos (uno caído) y la consola con una luz tenue.
-	_box(c, asm * _xf(Vector3(-0.2, 0.35, -0.55), Vector3.ZERO), Vector3(0.6, 0.4, 0.6), c.burnt)
-	_box(c, asm * _xf(Vector3(-0.55, 0.95, -0.55), Vector3(0, 0, 8)), Vector3(0.12, 0.9, 0.6), c.burnt)
-	_box(c, asm * _xf(Vector3(0.1, 0.25, 0.6), Vector3(0, 30, 70)), Vector3(0.6, 0.4, 0.6), c.burnt)
-	_box(c, asm * _xf(Vector3(1.1, 0.4, 0), Vector3.ZERO), Vector3(0.5, 0.8, 2.0), c.dark)
-	var screen := _material(Color(0.1, 0.4, 0.5), 0.0, 0.3)
-	screen.emission_enabled = true
-	screen.emission = Color(0.1, 0.6, 0.8)
-	screen.emission_energy_multiplier = 0.6
-	_box(c, asm * _xf(Vector3(0.84, 0.85, 0), Vector3.ZERO), Vector3(0.06, 0.1, 1.4), screen)
+	if not cabin_model:
+		_box(c, asm * _xf(Vector3(-0.1, 2.05, 0), Vector3(0, 0, 3)), Vector3(3.6, 0.12, 2.6), c.hull)
+		_box(c, asm * _xf(Vector3(-1.85, 1.0, 0), Vector3.ZERO), Vector3(0.12, 2.0, 2.5), c.burnt)
+		_cyl(c, asm * _xf(Vector3(2.55, 1.05, 0), Vector3(0, 0, -90)), 0.15, 1.25, 1.6, c.burnt, 8)
+		# Asientos (uno caído) y la consola con una luz tenue.
+		_box(c, asm * _xf(Vector3(-0.2, 0.35, -0.55), Vector3.ZERO), Vector3(0.6, 0.4, 0.6), c.burnt)
+		_box(c, asm * _xf(Vector3(-0.55, 0.95, -0.55), Vector3(0, 0, 8)), Vector3(0.12, 0.9, 0.6), c.burnt)
+		_box(c, asm * _xf(Vector3(0.1, 0.25, 0.6), Vector3(0, 30, 70)), Vector3(0.6, 0.4, 0.6), c.burnt)
+		_box(c, asm * _xf(Vector3(1.1, 0.4, 0), Vector3.ZERO), Vector3(0.5, 0.8, 2.0), c.dark)
+		var screen := _material(Color(0.1, 0.4, 0.5), 0.0, 0.3)
+		screen.emission_enabled = true
+		screen.emission = Color(0.1, 0.6, 0.8)
+		screen.emission_energy_multiplier = 0.6
+		_box(c, asm * _xf(Vector3(0.84, 0.85, 0), Vector3.ZERO), Vector3(0.06, 0.1, 1.4), screen)
 	_collide_box(c, asm * _xf(Vector3(0.7, 1.1, 0), Vector3.ZERO), Vector3(5.2, 2.2, 2.6))
 	_crate(c, c.id, asm * Vector3(-3.3, 0, 1.0))
 	return 6.0
@@ -224,9 +236,10 @@ static func _cabin(c: Ctx) -> float:
 static func _engine_and_hull(c: Ctx) -> float:
 	var engine := _on_ground(c, 3.7, 0.0, 0.0, 0.0) * _xf(Vector3(0, 0.9, 0), Vector3(0, 0, 8))
 	var axis := engine * _xf(Vector3.ZERO, Vector3(0, 0, -90))
-	_cyl(c, axis, 0.9, 1.9, 3.2, c.burnt, 9)
-	_cyl(c, axis * _xf(Vector3(0, -1.55, 0), Vector3.ZERO), 1.75, 1.75, 0.12, c.dark, 9)
-	_cyl(c, axis * _xf(Vector3(0, 0.2, 0), Vector3.ZERO), 1.35, 1.35, 0.25, c.stripe, 9)
+	if not _model(c, "resto_motor", engine):
+		_cyl(c, axis, 0.9, 1.9, 3.2, c.burnt, 9)
+		_cyl(c, axis * _xf(Vector3(0, -1.55, 0), Vector3.ZERO), 1.75, 1.75, 0.12, c.dark, 9)
+		_cyl(c, axis * _xf(Vector3(0, 0.2, 0), Vector3.ZERO), 1.35, 1.35, 0.25, c.stripe, 9)
 	_cyl_collide(c, axis, 1.6, 3.2)
 	for n in 3:
 		var pipe := _on_ground(c, 0.7 + c.rng.randf_range(-0.3, 0.3), c.rng.randf_range(-2.4, 2.4), c.rng.randf_range(0, 360), 0.0) * _xf(Vector3(0, 0.15, 0), Vector3(0, 0, 90))
@@ -236,19 +249,21 @@ static func _engine_and_hull(c: Ctx) -> float:
 	var asm := _on_ground(c, -3.0, 0.0, 0.0, 0.1)
 	var length := 7.0
 	var tilt_deg := rad_to_deg(atan2(0.85, 1.75))
-	_wall(c, asm, Vector3(0, 1.05, -1.75), Vector3.ZERO, Vector3(length, 2.1, 0.14))
-	_wall(c, asm, Vector3(-2.2, 1.05, 1.75), Vector3.ZERO, Vector3(2.6, 2.1, 0.14))
-	_wall(c, asm, Vector3(2.2, 1.05, 1.75), Vector3.ZERO, Vector3(2.6, 2.1, 0.14))
-	_wall(c, asm, Vector3(0, 2.525, -0.875), Vector3(-tilt_deg, 0, 0), Vector3(length, 0.14, 1.95))
-	_wall(c, asm, Vector3(-2.3, 2.525, 0.875), Vector3(tilt_deg, 0, 0), Vector3(2.4, 0.14, 1.95))
-	_wall(c, asm, Vector3(2.3, 2.525, 0.875), Vector3(tilt_deg, 0, 0), Vector3(2.4, 0.14, 1.95))
-	for x in [-3.4, -1.5, 1.5, 3.4]:
-		_box(c, asm * _xf(Vector3(x, 1.05, -1.65), Vector3.ZERO), Vector3(0.14, 2.1, 0.2), c.burnt)
-		_box(c, asm * _xf(Vector3(x, 2.5, -0.85), Vector3(-tilt_deg, 0, 0)), Vector3(0.14, 0.2, 2.0), c.burnt)
-		if absf(x) > 1.0:
-			_box(c, asm * _xf(Vector3(x, 1.05, 1.65), Vector3.ZERO), Vector3(0.14, 2.1, 0.2), c.burnt)
-			_box(c, asm * _xf(Vector3(x, 2.5, 0.85), Vector3(tilt_deg, 0, 0)), Vector3(0.14, 0.2, 2.0), c.burnt)
-	_box(c, asm * _xf(Vector3(0.5, 1.0, -1.78), Vector3.ZERO), Vector3(0.7, 1.6, 0.16), c.stripe)
+	var hull_model := _model(c, "resto_casco", asm)
+	_wall(c, asm, Vector3(0, 1.05, -1.75), Vector3.ZERO, Vector3(length, 2.1, 0.14), not hull_model)
+	_wall(c, asm, Vector3(-2.2, 1.05, 1.75), Vector3.ZERO, Vector3(2.6, 2.1, 0.14), not hull_model)
+	_wall(c, asm, Vector3(2.2, 1.05, 1.75), Vector3.ZERO, Vector3(2.6, 2.1, 0.14), not hull_model)
+	_wall(c, asm, Vector3(0, 2.525, -0.875), Vector3(-tilt_deg, 0, 0), Vector3(length, 0.14, 1.95), not hull_model)
+	_wall(c, asm, Vector3(-2.3, 2.525, 0.875), Vector3(tilt_deg, 0, 0), Vector3(2.4, 0.14, 1.95), not hull_model)
+	_wall(c, asm, Vector3(2.3, 2.525, 0.875), Vector3(tilt_deg, 0, 0), Vector3(2.4, 0.14, 1.95), not hull_model)
+	if not hull_model:
+		for x in [-3.4, -1.5, 1.5, 3.4]:
+			_box(c, asm * _xf(Vector3(x, 1.05, -1.65), Vector3.ZERO), Vector3(0.14, 2.1, 0.2), c.burnt)
+			_box(c, asm * _xf(Vector3(x, 2.5, -0.85), Vector3(-tilt_deg, 0, 0)), Vector3(0.14, 0.2, 2.0), c.burnt)
+			if absf(x) > 1.0:
+				_box(c, asm * _xf(Vector3(x, 1.05, 1.65), Vector3.ZERO), Vector3(0.14, 2.1, 0.2), c.burnt)
+				_box(c, asm * _xf(Vector3(x, 2.5, 0.85), Vector3(tilt_deg, 0, 0)), Vector3(0.14, 0.2, 2.0), c.burnt)
+		_box(c, asm * _xf(Vector3(0.5, 1.0, -1.78), Vector3.ZERO), Vector3(0.7, 1.6, 0.16), c.stripe)
 	for cable in [Vector3(-3.2, 2.0, -0.4), Vector3(3.2, 2.1, 0.6), Vector3(-3.3, 2.2, 0.9)]:
 		_box(c, asm * _xf(cable, Vector3(c.rng.randf_range(-12, 12), 0, c.rng.randf_range(-12, 12))), Vector3(0.05, 1.3, 0.05), c.dark)
 	_crate(c, c.id, asm * Vector3(1.8, 0, -1.0))
@@ -286,10 +301,14 @@ static func _scatter(c: Ctx, rank: int) -> void:
 		body.transform = xf * _xf(Vector3(0, 0.05, 0), Vector3(c.rng.randf_range(-8, 8), 0, c.rng.randf_range(-8, 8)))
 		var size := Vector3(1.1, 0.07, 0.8) if is_plate else Vector3(c.rng.randf_range(1.2, 1.9), 0.1, 0.12)
 		var mat: StandardMaterial3D = c.hull if (is_plate or n % 2 == 0) else c.burnt
-		_scrap_mesh(body, Transform3D.IDENTITY, size * c.k, mat)
-		if is_plate:
+		if is_plate and ModelParts.attach("nave_chatarra_placa", body, Transform3D(Basis.from_scale(Vector3.ONE * c.k * 0.9), Vector3.ZERO)):
+			pass
+		elif is_plate:
+			_scrap_mesh(body, Transform3D.IDENTITY, size * c.k, mat)
 			_scrap_mesh(body, _xf(Vector3(0.35, 0.05, 0) * c.k, Vector3.ZERO), Vector3(0.25, 0.01, 0.8) * c.k, c.stripe)
-		elif n % 3 == 1:
+		else:
+			_scrap_mesh(body, Transform3D.IDENTITY, size * c.k, mat)
+		if not is_plate and n % 3 == 1:
 			# Viga doblada: un tramo más corto en ángulo.
 			_scrap_mesh(body, _xf(Vector3(size.x * c.k * 0.5, 0.0, 0.35 * c.k), Vector3(0, 55, 0)), Vector3(0.9, 0.1, 0.12) * c.k, mat)
 		var shape := BoxShape3D.new()
@@ -430,6 +449,14 @@ static func _xf(pos: Vector3, degrees: Vector3) -> Transform3D:
 	return Transform3D(Basis.from_euler(Vector3(deg_to_rad(degrees.x), deg_to_rad(degrees.y), deg_to_rad(degrees.z))), pos)
 
 
+## Pone un modelo de models/ (con "_b" si le toca la segunda variante, según
+## el id del resto: no gasta nada de rng). false si no existe y hay que
+## dibujar la forma por código.
+static func _model(c: Ctx, model: String, xf: Transform3D) -> bool:
+	var variant := "_b" if c.id.hash() % 2 == 1 and ModelParts.has(model + "_b") else ""
+	return ModelParts.add(c.models, model + variant, xf)
+
+
 static func _material(color: Color, metallic: float, roughness: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
@@ -494,17 +521,19 @@ static func _cyl_collide(c: Ctx, xf: Transform3D, radius: float, height: float) 
 
 
 ## Panel con malla y colisión.
-static func _wall(c: Ctx, asm: Transform3D, pos: Vector3, degrees: Vector3, size: Vector3) -> void:
+static func _wall(c: Ctx, asm: Transform3D, pos: Vector3, degrees: Vector3, size: Vector3, visible := true) -> void:
 	var xf := asm * _xf(pos, degrees)
-	_box(c, xf, size, c.hull)
+	if visible:
+		_box(c, xf, size, c.hull)
 	_collide_box(c, xf, size)
 
 
 ## Contenedor de carga entero: caja con costillas y colisión.
-static func _container(c: Ctx, xf: Transform3D, mat: StandardMaterial3D) -> void:
-	_box(c, xf, Vector3(3.0, 2.0, 2.0), mat)
-	for x in [-1.0, 0.0, 1.0]:
-		_box(c, xf * _xf(Vector3(x, 0, 0), Vector3.ZERO), Vector3(0.08, 2.06, 2.06), c.dark)
+static func _container(c: Ctx, xf: Transform3D, mat: StandardMaterial3D, model := "") -> void:
+	if model == "" or not _model(c, model, xf):
+		_box(c, xf, Vector3(3.0, 2.0, 2.0), mat)
+		for x in [-1.0, 0.0, 1.0]:
+			_box(c, xf * _xf(Vector3(x, 0, 0), Vector3.ZERO), Vector3(0.08, 2.06, 2.06), c.dark)
 	_collide_box(c, xf, Vector3(3.0, 2.0, 2.0))
 
 
