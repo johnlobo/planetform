@@ -1,7 +1,8 @@
 extends Node
 ## Escena de revisión (scenes/revision.tscn): arranca el juego de verdad, sin
 ## tocar la partida guardada, con las construcciones y el róver ya colocados en
-## dos círculos alrededor de la cápsula, cada uno con su nombre encima.
+## dos círculos alrededor de la cápsula (también musgo y árboles), cada uno con
+## su nombre encima. La herramienta cambia con 1, 2 y 3.
 ##
 ##   godot --path . res://scenes/revision.tscn
 
@@ -11,7 +12,7 @@ const RINGS := [
 			"taquilla", "cama", "farola", "pantalla", "monitor_oxigeno", "monitor_calor"],
 	["bateria", "calentador", "calentador_avanzado", "turbina", "generador_avanzado", "compresor",
 			"cargador", "bomba", "extractor", "extractor_titanio", "colector", "cultivo", "drones",
-			"insectos", "perforadora", "rover"],
+			"insectos", "perforadora", "rover", "musgo", "arbol", "arbol_modificado"],
 ]
 const RADII: Array[float] = [16.0, 26.0]
 

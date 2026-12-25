@@ -19,9 +19,11 @@ MODELOS = [
     "bateria", "calentador", "calentador_avanzado", "turbina", "generador_avanzado", "compresor", "cargador",
     "bomba", "extractor", "colector", "cultivo", "drones", "insectos",
     "rover", "rover_rueda", "dron", "dron_helice",
+    "arbol", "musgo", "mano", "mano_taladro", "mano_broca", "mano_pinzas",
 ]
 # Modelos que comparten script: nombre del .glb -> (módulo, argumento)
-EXTRA = {"monitor": ("pantalla", "monitor"), "extractor_titanio": ("extractor", "extractor_titanio")}
+EXTRA = {"monitor": ("pantalla", "monitor"), "extractor_titanio": ("extractor", "extractor_titanio"),
+         "arbol_modificado": ("arbol", "arbol_modificado")}
 
 
 def main():

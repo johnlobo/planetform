@@ -35,7 +35,7 @@ PALETTE = [
     ("verde_luz", "66ff80"), ("verde", "4a9a52"), ("lava", "ff5a1a"), ("luz_calida", "ffd98c"),
     ("colchon", "e6e6db"), ("manta", "3366b3"), ("cobre", "c97a3d"), ("naranja_gas", "ff9940"),
     ("vidrio", "08101a"), ("pantalla", "4de6ff"), ("marron", "7a5a3c"), ("hielo", "bfe8ff"),
-    ("blanco_calido", "f5f0e6"), ("verde_oscuro", "2e5e36"), ("rojo_luz", "ff4d40"), ("reserva", "ff00ff"),
+    ("blanco_calido", "f5f0e6"), ("verde_oscuro", "2e5e36"), ("rojo_luz", "ff4d40"), ("verde_azul", "33998c"),
 ]
 COLUMNS, ROWS, CELL = 8, 4, 8  # casillas y píxeles por casilla
 INDEX = {name: i for i, (name, _) in enumerate(PALETTE)}
