@@ -81,6 +81,45 @@ var sky_colors := Gradient.new()
 var ground_colors := Gradient.new()
 
 
+
+func _setup_materials() -> void:
+	for rtype in resource_defs:
+		var material: StandardMaterial3D = resource_defs[rtype]["material"]
+		match rtype:
+			"hierro":
+				material.metallic = 0.1
+				material.roughness = 0.8
+			"silicio":
+				material.metallic = 0.1
+				material.roughness = 0.5
+				material.emission_enabled = true
+				material.emission = Color(0.1, 0.25, 0.3) * 1.0
+			"hielo":
+				material.metallic = 0.0
+				material.roughness = 0.3
+				material.emission_enabled = true
+				material.emission = Color(0.1, 0.4, 0.8) * 0.5
+			"cobre":
+				material.metallic = 0.4
+				material.roughness = 0.5
+			"sal":
+				material.metallic = 0.0
+				material.roughness = 0.9
+			"titanio":
+				material.metallic = 0.7
+				material.roughness = 0.35
+			"cuarzo":
+				material.metallic = 0.1
+				material.roughness = 0.15
+				material.emission_enabled = true
+				material.emission = Color(0.6, 0.2, 0.55) * 1.0
+			"iridio":
+				material.metallic = 0.6
+				material.roughness = 0.3
+				material.emission_enabled = true
+				material.emission = Color(0.35, 0.15, 0.6) * 1.0
+
+
 func _ready() -> void:
 	rng.seed = 42
 	deco_rng.seed = 99
@@ -475,26 +514,13 @@ func _spawn_resources() -> void:
 		"silicio": _resource_def(_variants(_crystal), Color(0.55, 0.85, 0.95), _box_shape(Vector3(0.9, 1.6, 0.9)), Vector3(0, 0.8, 0)),
 		"hielo": _resource_def(_variants(_ice_slab), Color(0.85, 0.95, 1.0), _box_shape(Vector3(1.6, 0.4, 1.6)), Vector3(0, 0.2, 0)),
 		"cobre": _resource_def(_variants(_low_poly_rock), Color(0.3, 0.65, 0.5), _sphere_shape(0.8), Vector3(0, 0.4, 0)),
+		"sal": _resource_def(_variants(_crystal), Color(0.95, 0.95, 0.9), _box_shape(Vector3(0.9, 1.2, 0.9)), Vector3(0, 0.6, 0)),
+		"titanio": _resource_def(_variants(_low_poly_rock), Color(0.78, 0.8, 0.86), _sphere_shape(0.8), Vector3(0, 0.4, 0)),
+		"cuarzo": _resource_def(_variants(_crystal), Color(0.95, 0.6, 0.9), _box_shape(Vector3(0.9, 1.6, 0.9)), Vector3(0, 0.8, 0)),
+		"iridio": _resource_def(_variants(_low_poly_rock), Color(0.22, 0.18, 0.3), _sphere_shape(0.8), Vector3(0, 0.4, 0)),
 	}
-	# Materiales avanzados: titanio plateado, cuarzo rosa que brilla e iridio
-	# de los meteoritos, oscuro con vetas violetas.
-	# Sal del salar: cristales blancos.
-	resource_defs["sal"] = _resource_def(_variants(_crystal), Color(0.95, 0.95, 0.9), _box_shape(Vector3(0.9, 1.2, 0.9)), Vector3(0, 0.6, 0))
-	resource_defs["titanio"] = _resource_def(_variants(_low_poly_rock), Color(0.78, 0.8, 0.86), _sphere_shape(0.8), Vector3(0, 0.4, 0))
-	resource_defs["titanio"]["material"].metallic = 0.7
-	resource_defs["titanio"]["material"].roughness = 0.35
-	resource_defs["cuarzo"] = _resource_def(_variants(_crystal), Color(0.95, 0.6, 0.9), _box_shape(Vector3(0.9, 1.6, 0.9)), Vector3(0, 0.8, 0))
-	resource_defs["cuarzo"]["material"].emission_enabled = true
-	resource_defs["cuarzo"]["material"].emission = Color(0.6, 0.2, 0.55)
-	resource_defs["cuarzo"]["material"].roughness = 0.15
-	resource_defs["iridio"] = _resource_def(_variants(_low_poly_rock), Color(0.22, 0.18, 0.3), _sphere_shape(0.8), Vector3(0, 0.4, 0))
-	resource_defs["iridio"]["material"].metallic = 0.6
-	resource_defs["iridio"]["material"].emission_enabled = true
-	resource_defs["iridio"]["material"].emission = Color(0.35, 0.15, 0.6)
-	resource_defs["silicio"]["material"].emission_enabled = true
-	resource_defs["silicio"]["material"].emission = Color(0.1, 0.25, 0.3)
-	resource_defs["silicio"]["material"].roughness = 0.2
-	resource_defs["hielo"]["material"].roughness = 0.15
+	# Metal, rugosidad y brillo propios de cada material.
+	_setup_materials()
 	for type in RESOURCE_COUNTS:
 		for n in int(RESOURCE_COUNTS[type]):
 			var pos := _random_point(8.0)
@@ -847,9 +873,16 @@ func _random_point(min_distance: float) -> Vector3:
 	return Vector3(x, surface_height(x, z), z)
 
 
-func _resource_def(meshes: Array, color: Color, shape: Shape3D, offset: Vector3) -> Dictionary:
+func _resource_def(meshes: Array, color: Color, shape: Shape3D, offset: Vector3, 
+			  metallic: float = 0.0, roughness: float = 1.0, emission: Color = Color(0,0,0), 
+			  emission_power: float = 1.0) -> Dictionary:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = roughness
+	if emission != Color(0,0,0):
+		material.emission_enabled = true
+		material.emission = emission * emission_power
 	return {"meshes": meshes, "material": material, "shape": shape, "offset": offset}
 
 
@@ -883,30 +916,35 @@ func _jagged(sphere: SphereMesh, amount: float) -> Mesh:
 
 
 func _low_poly_rock() -> Mesh:
+	## Roca angular con facetas variables; a veces más redonda, a veces irregular.
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.8
-	sphere.height = 1.2
-	sphere.radial_segments = 7
-	sphere.rings = 4
-	return _jagged(sphere, 0.25)
+	sphere.radius = deco_rng.randf_range(0.7, 0.9)
+	sphere.height = deco_rng.randf_range(1.0, 1.4)
+	sphere.radial_segments = deco_rng.randi_range(6, 9)
+	sphere.rings = deco_rng.randi_range(3, 5)
+	return _jagged(sphere, deco_rng.randf_range(0.15, 0.35))
 
 
 ## Grupo de tres a cinco prismas inclinados.
 func _crystal() -> Mesh:
+	## Cristal con muchas facetas: varias pirámides de ocho caras entrelazadas.
+	## Más segmentos = más facetas = mejor apariencia.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
-	var count := deco_rng.randi_range(3, 5)
+	var count := deco_rng.randi_range(6, 10)
 	for n in count:
 		var prism := CylinderMesh.new()
 		prism.top_radius = 0.0
-		prism.bottom_radius = deco_rng.randf_range(0.15, 0.3)
-		prism.height = deco_rng.randf_range(0.8, 1.7) if n > 0 else 1.7
-		prism.radial_segments = 4
-		var basis := Basis.from_euler(Vector3(deco_rng.randf_range(-0.4, 0.4), deco_rng.randf_range(0.0, TAU), deco_rng.randf_range(-0.4, 0.4)))
-		if n == 0:
-			basis = Basis.IDENTITY
-		var base := Vector3(deco_rng.randf_range(-0.25, 0.25), 0.0, deco_rng.randf_range(-0.25, 0.25)) if n > 0 else Vector3.ZERO
+		prism.bottom_radius = deco_rng.randf_range(0.15, 0.35)
+		prism.height = deco_rng.randf_range(1.0, 2.0) if n > 0 else 2.0
+		prism.radial_segments = 8
+		prism.rings = 1
+		var basis := Basis.IDENTITY
+		var base := Vector3.ZERO
+		if n > 0:
+			basis = Basis.from_euler(Vector3(deco_rng.randf_range(-0.3, 0.3), deco_rng.randf_range(0.0, TAU), deco_rng.randf_range(-0.3, 0.3)))
+			base = Vector3(deco_rng.randf_range(-0.2, 0.2), 0.0, deco_rng.randf_range(-0.2, 0.2))
 		# El cilindro está centrado: se sube media altura para apoyarlo en el suelo
 		# y se baja 0.8 porque el nodo ya lo sube esa distancia.
 		var xform := Transform3D(basis, base + Vector3(0, -0.8, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, prism.height / 2.0, 0))
@@ -916,9 +954,30 @@ func _crystal() -> Mesh:
 
 
 func _ice_slab() -> Mesh:
-	var slab := BoxMesh.new()
-	slab.size = Vector3(deco_rng.randf_range(1.3, 1.7), deco_rng.randf_range(0.3, 0.45), deco_rng.randf_range(1.3, 1.7))
-	return slab
+	## Losa de hielo irregular: cada esquina de arriba a una altura distinta,
+	## así la cara superior queda inclinada y partida en dos facetas.
+	var box := BoxMesh.new()
+	box.size = Vector3(deco_rng.randf_range(1.3, 1.7), 0.3, deco_rng.randf_range(1.3, 1.7))
+	var arrays := box.get_mesh_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	# Las cuatro esquinas de arriba, cada una con su propia altura.
+	var heights := {}
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			heights[Vector2i(sx, sz)] = deco_rng.randf_range(-0.08, 0.15)
+	for i in vertices.size():
+		var v := vertices[i]
+		if v.y > 0.0:
+			v.y += heights[Vector2i(signi(int(signf(v.x))), signi(int(signf(v.z))))]
+			vertices[i] = v
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for index in indices:
+		st.add_vertex(vertices[index])
+	st.generate_normals()
+	return st.commit()
 
 
 func _sphere_shape(radius: float) -> Shape3D:
