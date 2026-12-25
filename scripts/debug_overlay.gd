@@ -23,6 +23,13 @@ func _input(event: InputEvent) -> void:
 		visible = not visible
 		_timer = 0.0
 		get_viewport().set_input_as_handled()
+	# Muestra de texturas del suelo: F4 cambia entre sin texturas, suave y por bioma.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F4:
+		var land = get_parent().get("land")
+		if land:
+			land.texture_mode = (land.texture_mode + 1) % 3
+			land.material.set_shader_parameter("mode", land.texture_mode)
+		get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
@@ -38,4 +45,5 @@ func _process(delta: float) -> void:
 	text += "Llamadas de dibujo: %d  (triángulos: %dk)\n" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000]
 	if land:
 		text += "Trozos cargados: %d  (último: %.1f ms)" % [land.loaded_chunks, land.last_chunk_ms]
+		text += "\nSuelo (F4): %s" % ["sin texturas", "A: suave", "B: por bioma con relieve"][land.texture_mode]
 	_label.text = text
