@@ -16,9 +16,6 @@ def build():
     # Rejillas de ventilación a un lado.
     for k in range(5):
         box((0.16, 0.025, 0.012), (0.42, H + 0.6 + k * 0.05, 0.165), "negro")
-    # Escuadra al suelo (la pieza de cápsula va atornillada a la pared igualmente).
-    box((0.08, H, 0.06), (0, H / 2, 0.2), "gris", "metal")
-    box((0.2, 0.04, 0.2), (0, 0.02, 0.15), "oscuro", bevel=0.008)
     # Repisa con borde naranja y escuadras.
     box((1.1, 0.06, 0.45), (0, H + 0.03, 0), "gris", "metal", bevel=0.01)
     box((1.14, 0.03, 0.04), (0, H + 0.06, -0.22), "naranja")
