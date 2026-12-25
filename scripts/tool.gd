@@ -4,6 +4,7 @@ extends Node3D
 ## y pinzas rojas para desmontar. Al usarla da un golpe hacia atrás y lanza
 ## un rayo corto hasta el punto al que se apunta.
 
+const Machine := preload("res://scripts/machine.gd")
 const REST := Vector3(0.16, -0.12, -0.38) # posición en reposo, delante y a la derecha
 const LOWERED := Vector3(0.16, -0.4, -0.34) # escondida mientras cambia de cabezal
 const SWITCH_TIME := 0.12
@@ -128,7 +129,25 @@ func _build() -> void:
 	_glow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_beam_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	# Cuerpo de la herramienta, apuntando hacia -Z.
+	var with_model: bool = Machine.use_models and Machine.attach_model("mano", self)
+	if with_model:
+		_no_shadows(self)
+		_part(self, _box(Vector3(0.04, 0.004, 0.05)), Vector3(0, 0.051, 0.05), _screen_material)
+	else:
+		_body_by_code(casing, cover, metal, glove, suit)
+	_tip = Node3D.new()
+	_tip.position = Vector3(0, 0, -0.26)
+	add_child(_tip)
+	_light = OmniLight3D.new()
+	_light.position = Vector3(0, 0.02, -0.18)
+	_light.omni_range = 0.6
+	_light.light_energy = 0.6
+	add_child(_light)
+	_heads_by(with_model, metal)
+
+
+## La mano y el cuerpo de la herramienta hechos con cajas (antes del modelo glTF).
+func _body_by_code(casing: Material, cover: Material, metal: Material, glove: Material, suit: Material) -> void:
 	_part(self, _box(Vector3(0.06, 0.07, 0.22)), Vector3.ZERO, casing)
 	_part(self, _box(Vector3(0.066, 0.02, 0.15)), Vector3(0, 0.04, 0.02), cover)
 	_part(self, _box(Vector3(0.04, 0.004, 0.05)), Vector3(0, 0.051, 0.05), _screen_material)
@@ -147,23 +166,24 @@ func _build() -> void:
 	_part(arm, _cylinder(0.045, 0.05, 0.04), Vector3(0, 0.0, 0), cover) # puño del traje
 	_part(arm, _cylinder(0.05, 0.065, 0.35), Vector3(0, -0.19, 0), suit)
 
-	_tip = Node3D.new()
-	_tip.position = Vector3(0, 0, -0.26)
-	add_child(_tip)
-	_light = OmniLight3D.new()
-	_light.position = Vector3(0, 0.02, -0.18)
-	_light.omni_range = 0.6
-	_light.light_energy = 0.6
-	add_child(_light)
 
+func _heads_by(with_model: bool, metal: Material) -> void:
 	# Recoger: taladro que gira.
 	var drill_head := _head("recoger")
-	_part(drill_head, _cylinder(0.028, 0.028, 0.04, Vector3.FORWARD), Vector3(0, 0, -0.13), metal)
 	_drill = Node3D.new()
 	_drill.position = Vector3(0, 0, -0.15)
 	drill_head.add_child(_drill)
-	_bit_material = _material(Game.DRILLS[0]["color"], 0.6)
-	_part(_drill, _cylinder(0.0, 0.022, 0.08, Vector3.FORWARD, 5), Vector3(0, 0, -0.04), _bit_material)
+	if with_model and Machine.attach_model("mano_taladro", drill_head) and Machine.attach_model("mano_broca", _drill):
+		_no_shadows(drill_head)
+		# La broca cambia de color con el nivel del taladro: material propio sobre la paleta.
+		_bit_material = Machine._palette_material("mate").duplicate()
+		for part in _drill.get_children():
+			if part is MeshInstance3D:
+				part.set_surface_override_material(0, _bit_material)
+	else:
+		_part(drill_head, _cylinder(0.028, 0.028, 0.04, Vector3.FORWARD), Vector3(0, 0, -0.13), metal)
+		_bit_material = _material(Game.DRILLS[0]["color"], 0.6)
+		_part(_drill, _cylinder(0.0, 0.022, 0.08, Vector3.FORWARD, 5), Vector3(0, 0, -0.04), _bit_material)
 
 	# Construir: anillo emisor con un cubo holográfico delante.
 	var builder := _head("construir")
@@ -182,9 +202,12 @@ func _build() -> void:
 
 	# Desmontar: dos pinzas con un cristal rojo entre ellas.
 	var cutter := _head("desmontar")
-	for sx in [-1.0, 1.0]:
-		var prong := _part(cutter, _box(Vector3(0.012, 0.016, 0.08)), Vector3(sx * 0.022, 0, -0.14), metal)
-		prong.rotation_degrees.y = sx * 12.0
+	if with_model and Machine.attach_model("mano_pinzas", cutter):
+		_no_shadows(cutter)
+	else:
+		for sx in [-1.0, 1.0]:
+			var prong := _part(cutter, _box(Vector3(0.012, 0.016, 0.08)), Vector3(sx * 0.022, 0, -0.14), metal)
+			prong.rotation_degrees.y = sx * 12.0
 	_part(cutter, _box(Vector3(0.016, 0.016, 0.03)), Vector3(0, 0, -0.125), _glow_material)
 
 	_beam = MeshInstance3D.new()
@@ -199,6 +222,13 @@ func _build() -> void:
 	_beam.top_level = true
 	_beam.visible = false
 	add_child(_beam)
+
+
+## La mano no debe ensombrecer el mundo que se ve detrás.
+func _no_shadows(node: Node) -> void:
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _head(mode: String) -> Node3D:

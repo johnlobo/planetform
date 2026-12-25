@@ -42,6 +42,9 @@ const MODELS := {
 	"cultivo": {"model": "cultivo", "shape": Vector3(1.8, 0.8, 0.9)},
 	"drones": {"model": "drones", "shape": Vector3(2.8, 1.4, 1.4)},
 	"insectos": {"model": "insectos", "shape": Vector3(1.8, 1.4, 1.8)},
+	"musgo": {"model": "musgo", "shape": Vector3(1.4, 0.3, 1.4)},
+	"arbol": {"model": "arbol", "shape": Vector3(0.5, 3.6, 0.5)},
+	"arbol_modificado": {"model": "arbol_modificado", "shape": Vector3(0.5, 3.6, 0.5)},
 }
 ## Un material por acabado, compartido por todos los modelos: el color sale de
 ## la paleta (models/paleta.png) según las coordenadas UV de cada cara.
@@ -942,6 +945,13 @@ func _setup_from_model() -> bool:
 			_add_insects_by_code()
 		"colector":
 			_collected.scale.y = 0.05
+		"musgo":
+			# En otra capa para que el jugador lo pise sin tropezar; el rayo de
+			# la herramienta sí lo ve.
+			collision_layer = 2
+		"arbol_modificado":
+			_size = 1.4
+			scale = Vector3.ONE * _size
 		"fabricador":
 			_fab_glow = _model_light
 			_fab_glow.emission_energy_multiplier = 0.6
