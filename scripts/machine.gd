@@ -1044,6 +1044,28 @@ func _add_insects_by_code() -> void:
 		_insects.append(insect)
 
 
+## Cuelga de "parent" las mallas de models/<modelo>.glb con los materiales de la
+## paleta, sin piezas animadas (róver, dron, hélices). "flip" gira el modelo 180°
+## sobre Y (la rueda izquierda). false si el modelo no existe.
+static func attach_model(model: String, parent: Node3D, flip := false) -> bool:
+	var path := "res://models/%s.glb" % model
+	if not ResourceLoader.exists(path):
+		return false
+	var scene: Node3D = (load(path) as PackedScene).instantiate()
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var part := MeshInstance3D.new()
+		part.mesh = node.mesh
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface)
+			part.set_surface_override_material(surface, _palette_material(source.resource_name if source else "mate"))
+		part.transform = node.transform
+		if flip:
+			part.rotate_y(PI)
+		parent.add_child(part)
+	scene.free()
+	return true
+
+
 ## Material compartido de un acabado ("mate", "metal" o "brillo") que toma el
 ## color de la paleta.
 static func _palette_material(finish: String) -> StandardMaterial3D:

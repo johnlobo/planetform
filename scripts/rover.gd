@@ -4,6 +4,7 @@ extends VehicleBody3D
 ## Se sube y se baja con E; mientras nadie lo conduce está quieto (congelado),
 ## así no se cae si el trozo del terreno donde está se borra al alejarse.
 
+const Machine := preload("res://scripts/machine.gd")
 const MAX_ENGINE_FORCE := 700.0
 const MAX_BRAKE := 40.0
 const MAX_STEER := 0.5 # radianes
@@ -40,39 +41,13 @@ func setup(vehicle_kind: String) -> void:
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, 0.2, 0) # bajo, para que no vuelque
 	freeze = true
-	var body_material := StandardMaterial3D.new()
-	body_material.albedo_color = Color(0.9, 0.9, 0.86)
 	var accent := StandardMaterial3D.new()
 	accent.albedo_color = Color(0.95, 0.55, 0.15)
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.2, 0.22, 0.25)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.3, 0.55, 0.75, 0.55)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.1
-	# Chasis, asiento con respaldo y morro, que va hacia -Z.
-	_box(Vector3(1.8, 0.35, 3.0), Vector3(0, 0.75, 0), body_material)
-	_box(Vector3(1.9, 0.08, 3.1), Vector3(0, 0.6, 0), accent)
-	_box(Vector3(0.7, 0.15, 0.6), Vector3(0, 1.0, 0.3), dark)
-	_box(Vector3(0.7, 0.6, 0.12), Vector3(0, 1.3, 0.6), dark)
-	_box(Vector3(1.6, 0.35, 0.8), Vector3(0, 1.1, -1.0), body_material)
-	_box(Vector3(1.4, 0.4, 0.06), Vector3(0, 1.45, -0.6), glass).rotation_degrees.x = -20.0
-	# Maletero detrás del asiento.
-	_box(Vector3(1.5, 0.5, 0.8), Vector3(0, 1.2, 1.1), accent)
-	_box(Vector3(1.52, 0.05, 0.82), Vector3(0, 1.46, 1.1), dark)
-	# Faros y una antena.
-	var light := StandardMaterial3D.new()
-	light.albedo_color = Color(1.0, 0.95, 0.7)
-	light.emission_enabled = true
-	light.emission = Color(1.0, 0.9, 0.6)
-	for sx in [-0.55, 0.55]:
-		_box(Vector3(0.3, 0.15, 0.05), Vector3(sx, 0.95, -1.42), light)
-	var antenna := CylinderMesh.new()
-	antenna.top_radius = 0.02
-	antenna.bottom_radius = 0.03
-	antenna.height = 1.2
-	antenna.radial_segments = 4
-	_mesh(antenna, Vector3(0.65, 2.0, 1.35), dark)
+	var with_model: bool = Machine.use_models and Machine.attach_model("rover", self)
+	if not with_model:
+		_body_by_code(accent, dark)
 	var collision := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.8, 0.9, 3.0)
@@ -105,14 +80,50 @@ func setup(vehicle_kind: String) -> void:
 		wheel.wheel_friction_slip = 5.0
 		wheel.wheel_roll_influence = 0.1
 		add_child(wheel)
-		var t := _mesh(tire, Vector3.ZERO, dark, wheel)
-		t.rotation_degrees.z = 90.0
-		var h := _mesh(hub, Vector3.ZERO, accent, wheel)
-		h.rotation_degrees.z = 90.0
+		if with_model and Machine.attach_model("rover_rueda", wheel, corner.x < 0.0):
+			pass
+		else:
+			var t := _mesh(tire, Vector3.ZERO, dark, wheel)
+			t.rotation_degrees.z = 90.0
+			var h := _mesh(hub, Vector3.ZERO, accent, wheel)
+			h.rotation_degrees.z = 90.0
 		# Con el freno echado mientras nadie conduce. Se pone en cada rueda: el
 		# freno del vehículo solo llega a las ruedas ya metidas en el árbol.
 		wheel.brake = MAX_BRAKE
 		_wheels.append(wheel)
+
+
+## El róver hecho con cajas (el de antes del modelo glTF).
+func _body_by_code(accent: StandardMaterial3D, dark: StandardMaterial3D) -> void:
+	var body_material := StandardMaterial3D.new()
+	body_material.albedo_color = Color(0.9, 0.9, 0.86)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.3, 0.55, 0.75, 0.55)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.1
+	# Chasis, asiento con respaldo y morro, que va hacia -Z.
+	_box(Vector3(1.8, 0.35, 3.0), Vector3(0, 0.75, 0), body_material)
+	_box(Vector3(1.9, 0.08, 3.1), Vector3(0, 0.6, 0), accent)
+	_box(Vector3(0.7, 0.15, 0.6), Vector3(0, 1.0, 0.3), dark)
+	_box(Vector3(0.7, 0.6, 0.12), Vector3(0, 1.3, 0.6), dark)
+	_box(Vector3(1.6, 0.35, 0.8), Vector3(0, 1.1, -1.0), body_material)
+	_box(Vector3(1.4, 0.4, 0.06), Vector3(0, 1.45, -0.6), glass).rotation_degrees.x = -20.0
+	# Maletero detrás del asiento.
+	_box(Vector3(1.5, 0.5, 0.8), Vector3(0, 1.2, 1.1), accent)
+	_box(Vector3(1.52, 0.05, 0.82), Vector3(0, 1.46, 1.1), dark)
+	# Faros y una antena.
+	var light := StandardMaterial3D.new()
+	light.albedo_color = Color(1.0, 0.95, 0.7)
+	light.emission_enabled = true
+	light.emission = Color(1.0, 0.9, 0.6)
+	for sx in [-0.55, 0.55]:
+		_box(Vector3(0.3, 0.15, 0.05), Vector3(sx, 0.95, -1.42), light)
+	var antenna := CylinderMesh.new()
+	antenna.top_radius = 0.02
+	antenna.bottom_radius = 0.03
+	antenna.height = 1.2
+	antenna.radial_segments = 4
+	_mesh(antenna, Vector3(0.65, 2.0, 1.35), dark)
 
 
 func _box(size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
