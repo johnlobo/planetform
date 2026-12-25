@@ -6,6 +6,32 @@ extends StaticBody3D
 const Drone := preload("res://scripts/drone.gd")
 const MeshMerge := preload("res://scripts/mesh_merge.gd")
 const DRONE_COUNT := 2
+## Máquinas con modelo en models/<modelo>.glb (ver tools/modelos). "shape" es la caja
+## de colisión, "hang" lo que sube del suelo una pieza colgada de la pared y
+## "center" la altura del centro de la pantalla.
+const MODELS := {
+	"panel": {"model": "panel", "shape": Vector3(2.0, 1.8, 1.4)},
+	"generador": {"model": "generador", "shape": Vector3(1.4, 2.0, 1.4)},
+	"geotermico": {"model": "geotermico", "shape": Vector3(2.4, 3.2, 2.4)},
+	"liberador": {"model": "liberador", "shape": Vector3(2.4, 3.6, 1.6)},
+	"torre": {"model": "torre", "shape": Vector3(1.8, 5.6, 1.8)},
+	"antena": {"model": "antena", "shape": Vector3(1.6, 3.4, 1.6)},
+	"telepuerto": {"model": "telepuerto", "shape": Vector3(2.4, 0.3, 2.4)},
+	"terminal": {"model": "terminal", "shape": Vector3(1.2, 1.7, 0.7)},
+	"fabricador": {"model": "fabricador", "shape": Vector3(1.1, 0.9, 0.45), "hang": 1.0},
+	"almacen": {"model": "almacen", "shape": Vector3(1.1, 0.8, 0.3), "hang": 0.95},
+	"taquilla": {"model": "taquilla", "shape": Vector3(0.8, 1.9, 0.6)},
+	"cama": {"model": "cama", "shape": Vector3(1.0, 0.6, 2.0)},
+	"farola": {"model": "farola", "shape": Vector3(0.4, 3.2, 0.4)},
+	"pantalla": {"model": "pantalla", "shape": Vector3(1.9, 2.4, 0.4), "center": 1.7},
+	"monitor_oxigeno": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
+	"monitor_calor": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
+	"monitor_presion": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
+	"monitor_biomasa": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
+}
+## Un material por acabado, compartido por todos los modelos: el color sale de
+## la paleta (models/paleta.png) según las coordenadas UV de cada cara.
+static var _palette_materials := {}
 
 var kind := "panel"
 ## Entrada de Game.machines que se guarda con la partida. En las taquillas
@@ -17,6 +43,8 @@ var _spinner: Node3D
 # Pieza que gira sobre el eje vertical (broca de la perforadora, ventilador
 # del compresor).
 var _rotor: Node3D
+# Pieza "Luz" del modelo: su brillo cambia (energía, fabricación, noche).
+var _model_light: StandardMaterial3D
 ## false dibuja las máquinas con primitivas aunque tengan modelo (para comparar).
 static var use_models := true
 # La bomba de agua: cabezal que sube y baja.
@@ -69,6 +97,8 @@ const METRIC_COLORS := {
 
 func setup(machine_kind: String) -> void:
 	kind = machine_kind
+	if use_models and MODELS.has(kind) and _setup_from_model():
+		return
 	var mesh_instance := MeshInstance3D.new()
 	var material := StandardMaterial3D.new()
 	var shape := BoxShape3D.new()
@@ -207,25 +237,12 @@ func setup(machine_kind: String) -> void:
 			mesh_instance.mesh = _build_screen(Vector2(1.8, 1.2), 1.7, material)
 			mesh_instance.position.y = mesh_instance.mesh.size.y / 2.0
 			shape.size = Vector3(1.9, 2.4, 0.4)
-			_screen_title = _screen_label("", Vector2(0, 0.48), 34, HORIZONTAL_ALIGNMENT_CENTER)
-			_screen_value = _screen_label("", Vector2(-0.82, 0.3), 30, HORIZONTAL_ALIGNMENT_LEFT)
-			_add_bar("index", Vector2(-0.82, 0.16), 1.64, 0.1)
-			for i in Game.METRICS.size():
-				var metric: String = Game.METRICS[i]
-				var y := -0.03 - i * 0.15
-				_screen_label(Game.METRIC_NAMES[metric], Vector2(-0.82, y), 24, HORIZONTAL_ALIGNMENT_LEFT, METRIC_COLORS[metric])
-				_add_bar(metric, Vector2(-0.3, y), 0.82, 0.07)
-				_bars[-1]["value"] = _screen_label("", Vector2(0.82, y), 24, HORIZONTAL_ALIGNMENT_RIGHT, METRIC_COLORS[metric])
+			_add_screen_texts()
 		"monitor_oxigeno", "monitor_calor", "monitor_presion", "monitor_biomasa":
 			mesh_instance.mesh = _build_screen(Vector2(1.0, 0.75), 1.45, material)
 			mesh_instance.position.y = mesh_instance.mesh.size.y / 2.0
 			shape.size = Vector3(1.1, 1.9, 0.4)
-			var metric := String(Game.MACHINES[kind]["display"])
-			var color: Color = METRIC_COLORS[metric]
-			_screen_title = _screen_label(String(Game.METRIC_NAMES[metric]).to_upper(), Vector2(0, 0.26), 30, HORIZONTAL_ALIGNMENT_CENTER, color)
-			_screen_value = _screen_label("", Vector2(0, 0.07), 64, HORIZONTAL_ALIGNMENT_CENTER, color)
-			_add_bar(metric, Vector2(-0.4, -0.13), 0.8, 0.08)
-			_screen_rate = _screen_label("", Vector2(0, -0.27), 22, HORIZONTAL_ALIGNMENT_CENTER)
+			_add_screen_texts()
 		"cargador":
 			# Poste con un enchufe y una luz verde, sobre una losa donde aparcar.
 			var slab := BoxMesh.new()
@@ -873,8 +890,69 @@ func setup(machine_kind: String) -> void:
 
 
 
-## Carga models/<nombre>.glb: sus mallas pasan a ser hijas de la máquina y el
-## nodo "Rotor", si lo hay, es la pieza que gira. false si no existe.
+## Textos y barras de la pantalla grande (índice y las cuatro métricas) o de
+## un monitor (una métrica), según el tipo.
+func _add_screen_texts() -> void:
+	if kind == "pantalla":
+		_screen_title = _screen_label("", Vector2(0, 0.48), 34, HORIZONTAL_ALIGNMENT_CENTER)
+		_screen_value = _screen_label("", Vector2(-0.82, 0.3), 30, HORIZONTAL_ALIGNMENT_LEFT)
+		_add_bar("index", Vector2(-0.82, 0.16), 1.64, 0.1)
+		for i in Game.METRICS.size():
+			var metric: String = Game.METRICS[i]
+			var y := -0.03 - i * 0.15
+			_screen_label(Game.METRIC_NAMES[metric], Vector2(-0.82, y), 24, HORIZONTAL_ALIGNMENT_LEFT, METRIC_COLORS[metric])
+			_add_bar(metric, Vector2(-0.3, y), 0.82, 0.07)
+			_bars[-1]["value"] = _screen_label("", Vector2(0.82, y), 24, HORIZONTAL_ALIGNMENT_RIGHT, METRIC_COLORS[metric])
+	else:
+		var metric := String(Game.MACHINES[kind]["display"])
+		var color: Color = METRIC_COLORS[metric]
+		_screen_title = _screen_label(String(Game.METRIC_NAMES[metric]).to_upper(), Vector2(0, 0.26), 30, HORIZONTAL_ALIGNMENT_CENTER, color)
+		_screen_value = _screen_label("", Vector2(0, 0.07), 64, HORIZONTAL_ALIGNMENT_CENTER, color)
+		_add_bar(metric, Vector2(-0.4, -0.13), 0.8, 0.08)
+		_screen_rate = _screen_label("", Vector2(0, -0.27), 22, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Monta la máquina con su modelo (models/<modelo>.glb), la colisión de siempre
+## y lo que el código anima. false si el modelo no existe: se usa la forma por código.
+func _setup_from_model() -> bool:
+	var info: Dictionary = MODELS[kind]
+	if not _load_model(info["model"]):
+		return false
+	_hang = info.get("hang", 0.0)
+	match kind:
+		"liberador", "telepuerto", "torre":
+			_charge_light = _model_light
+		"fabricador":
+			_fab_glow = _model_light
+			_fab_glow.emission_energy_multiplier = 0.6
+		"farola":
+			_lamp_material = _model_light
+			_lamp = OmniLight3D.new()
+			_lamp.position = Vector3(0, 2.7, -0.6)
+			_lamp.omni_range = 12.0
+			_lamp.light_energy = 1.4
+			_lamp.light_color = Color(1.0, 0.9, 0.7)
+			add_child(_lamp)
+		"pantalla", "monitor_oxigeno", "monitor_calor", "monitor_presion", "monitor_biomasa":
+			_screen_center = info["center"]
+			_add_screen_texts()
+	var shape := BoxShape3D.new()
+	shape.size = info["shape"]
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position.y = _hang + shape.size.y / 2.0
+	add_child(collision)
+	footprint = shape.size + Vector3(0, _hang, 0)
+	if Game.MACHINES[kind].has("display"):
+		update_screen()
+	_merge_static_parts()
+	return true
+
+
+## Carga models/<nombre>.glb: sus mallas pasan a ser hijas de la máquina. Las
+## piezas con nombre se animan desde el código: "Rotor" gira, "Brazo" (el
+## fabricador) y "Piston" (la bomba) se desplazan y "Luz" cambia de brillo
+## (su material es propio). Cada una cuelga de un nodo en su punto de giro.
 func _load_model(model: String) -> bool:
 	var path := "res://models/%s.glb" % model
 	if not ResourceLoader.exists(path):
@@ -883,16 +961,56 @@ func _load_model(model: String) -> bool:
 	for node in scene.find_children("*", "MeshInstance3D", true, false):
 		var part := MeshInstance3D.new()
 		part.mesh = node.mesh
-		if node.name == "Rotor":
-			_rotor = Node3D.new()
-			_rotor.position = node.position
-			add_child(_rotor)
-			_rotor.add_child(part)
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface)
+			var finish := source.resource_name if source else "mate"
+			var material := _palette_material(finish)
+			if node.name == "Luz":
+				material = material.duplicate()
+				_model_light = material
+			part.set_surface_override_material(surface, material)
+		if node.name in ["Rotor", "Brazo", "Piston"]:
+			var pivot := Node3D.new()
+			pivot.position = node.position
+			add_child(pivot)
+			pivot.add_child(part)
+			match node.name:
+				"Rotor":
+					_rotor = pivot
+				"Brazo":
+					_arm = pivot
+				"Piston":
+					_piston = pivot
 		else:
 			part.transform = node.transform
 			add_child(part)
 	scene.free()
 	return true
+
+
+## Material compartido de un acabado ("mate", "metal" o "brillo") que toma el
+## color de la paleta.
+static func _palette_material(finish: String) -> StandardMaterial3D:
+	if _palette_materials.has(finish):
+		return _palette_materials[finish]
+	var palette := load("res://models/paleta.png") as Texture2D
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = palette
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	match finish:
+		"metal":
+			material.metallic = 0.5
+			material.roughness = 0.4
+		"brillo":
+			material.roughness = 0.4
+			material.emission_enabled = true
+			material.emission_texture = palette
+			material.emission_energy_multiplier = 1.0
+		_:
+			material.roughness = 0.7
+	_palette_materials[finish] = material
+	return material
+
 
 ## Perforadora hecha con primitivas (la de antes del modelo glTF).
 func _drill_rig_by_code(mesh_instance: MeshInstance3D, material: StandardMaterial3D) -> void:
@@ -1189,6 +1307,12 @@ func make_ghost(material: Material) -> void:
 			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif child is Label3D:
 			child.visible = false
+	for pivot in [_rotor, _arm, _piston]:
+		if pivot:
+			for child in pivot.get_children():
+				if child is MeshInstance3D:
+					child.material_override = material
+					child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bars.clear()
 
 
