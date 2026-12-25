@@ -61,6 +61,15 @@ static func run(world: Node3D) -> void:
 	# mismos generadores del juego: sus materiales (roca a dos caras, grietas
 	# que brillan, cristales, luz de cueva) son lo que más tarda en compilarse.
 	await _add_sites(world, holder, origin)
+	# El material del suelo (con sus siete texturas): un trozo pequeño delante de la
+	# cámara, para que su shader se compile aquí aunque el terreno aún no se vea.
+	var quad := PlaneMesh.new()
+	quad.size = Vector2(4.0, 4.0)
+	var patch := MeshInstance3D.new()
+	patch.mesh = quad
+	patch.material_override = world.land.material
+	holder.add_child(patch)
+	patch.global_position = origin * Vector3(0, -1.0, -DISTANCE)
 	# Las luces: una de punto, como las de techo y farolas, y la linterna.
 	var omni := OmniLight3D.new()
 	omni.omni_range = 40.0
