@@ -438,6 +438,9 @@ var shadow_quality := 0 if OS.has_feature("web") else 1
 var _skip_next_load := false
 # true tras empezar una nueva partida, para no volver a la pantalla de título.
 var skip_title := false
+## true en la escena de revisión (scenes/revision.tscn): ni se carga ni se
+## guarda ni se borra la partida de user://.
+var no_save := false
 # En el navegador el cierre de la pestaña no avisa al juego; se guarda al ocultarla.
 var _js_visibility_callback
 
@@ -1324,7 +1327,7 @@ func save_game() -> void:
 	# Guardar al morir dejaría una partida que vuelve a matar al cargarla.
 	# Fuera del árbol (al cerrar la aplicación) ya no hay jugador que guardar.
 	# En el título no se guarda: crearía una partida vacía sin haber jugado.
-	if dead or in_title or not is_inside_tree():
+	if no_save or dead or in_title or not is_inside_tree():
 		return
 	var data := {
 		"version": SAVE_VERSION,
@@ -1387,6 +1390,8 @@ func _digs_list() -> Array:
 
 ## Carga la partida guardada, si existe. Devuelve true si se ha cargado.
 func load_game() -> bool:
+	if no_save:
+		return false
 	if _skip_next_load:
 		_skip_next_load = false
 		return false
@@ -1498,7 +1503,7 @@ func load_game() -> bool:
 
 ## Borra la partida guardada y vuelve a empezar desde cero.
 func new_game() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
+	if FileAccess.file_exists(SAVE_PATH) and not no_save:
 		DirAccess.remove_absolute(SAVE_PATH)
 	_reset_state()
 	# Por si el archivo no se pudo borrar, la escena nueva no debe cargarlo.
