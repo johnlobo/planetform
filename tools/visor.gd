@@ -117,6 +117,13 @@ func _count(machine: Node3D) -> Vector2i:
 
 func _make(kind: String, with_model: bool) -> Node3D:
 	Machine.use_models = with_model
+	if kind == "rover":
+		# El róver no es una Machine: tiene su propio script.
+		var rover = load("res://scripts/rover.gd").new()
+		rover.setup(kind)
+		rover.set_physics_process(false)
+		rover.collision_layer = 0
+		return rover
 	var machine = Machine.new()
 	machine.setup(kind)
 	machine.set_process(false)

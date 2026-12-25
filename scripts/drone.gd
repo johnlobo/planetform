@@ -29,6 +29,22 @@ var _light: MeshInstance3D
 
 func _ready() -> void:
 	top_level = true
+	# Con load y no preload: machine.gd ya precarga este script.
+	var Machine = load("res://scripts/machine.gd")
+	if Machine.use_models and Machine.attach_model("dron", self):
+		for corner in [Vector3(-0.4, 0, -0.4), Vector3(0.4, 0, -0.4), Vector3(-0.4, 0, 0.4), Vector3(0.4, 0, 0.4)]:
+			var rotor := Node3D.new()
+			rotor.position = corner + Vector3(0, 0.08, 0)
+			add_child(rotor)
+			Machine.attach_model("dron_helice", rotor)
+			_rotors.append(rotor)
+	else:
+		_body_by_code()
+	global_position = _dock_position()
+
+
+## El dron hecho con cajas (el de antes del modelo glTF).
+func _body_by_code() -> void:
 	var body_material := StandardMaterial3D.new()
 	body_material.albedo_color = Color(0.85, 0.87, 0.9)
 	var dark := StandardMaterial3D.new()
@@ -47,7 +63,6 @@ func _ready() -> void:
 		add_child(rotor)
 		_box(Vector3(0.45, 0.02, 0.06), Vector3.ZERO, dark, rotor)
 		_rotors.append(rotor)
-	global_position = _dock_position()
 
 
 func _box(size: Vector3, pos: Vector3, material: Material, parent: Node3D) -> MeshInstance3D:

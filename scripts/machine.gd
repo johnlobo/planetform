@@ -28,6 +28,20 @@ const MODELS := {
 	"monitor_calor": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
 	"monitor_presion": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
 	"monitor_biomasa": {"model": "monitor", "shape": Vector3(1.1, 1.9, 0.4), "center": 1.45},
+	"bateria": {"model": "bateria", "shape": Vector3(1.4, 1.3, 0.8)},
+	"calentador": {"model": "calentador", "shape": Vector3(1.2, 1.6, 1.2)},
+	"calentador_avanzado": {"model": "calentador_avanzado", "shape": Vector3(2.0, 2.4, 2.0)},
+	"turbina": {"model": "turbina", "shape": Vector3(0.8, 4.0, 0.8)},
+	"generador_avanzado": {"model": "generador_avanzado", "shape": Vector3(2.0, 3.0, 2.0)},
+	"compresor": {"model": "compresor", "shape": Vector3(2.2, 2.4, 1.8)},
+	"cargador": {"model": "cargador", "shape": Vector3(0.7, 1.8, 0.7)},
+	"bomba": {"model": "bomba", "shape": Vector3(1.4, 2.2, 1.4)},
+	"extractor": {"model": "extractor", "shape": Vector3(1.8, 2.3, 1.8)},
+	"extractor_titanio": {"model": "extractor_titanio", "shape": Vector3(1.8, 2.3, 1.8)},
+	"colector": {"model": "colector", "shape": Vector3(1.6, 1.9, 1.6)},
+	"cultivo": {"model": "cultivo", "shape": Vector3(1.8, 0.8, 0.9)},
+	"drones": {"model": "drones", "shape": Vector3(2.8, 1.4, 1.4)},
+	"insectos": {"model": "insectos", "shape": Vector3(1.8, 1.4, 1.8)},
 }
 ## Un material por acabado, compartido por todos los modelos: el color sale de
 ## la paleta (models/paleta.png) según las coordenadas UV de cada cara.
@@ -920,8 +934,14 @@ func _setup_from_model() -> bool:
 		return false
 	_hang = info.get("hang", 0.0)
 	match kind:
-		"liberador", "telepuerto", "torre":
+		"liberador", "telepuerto", "torre", "cargador", "extractor", "extractor_titanio":
 			_charge_light = _model_light
+		"cultivo":
+			_add_fruits_by_code()
+		"insectos":
+			_add_insects_by_code()
+		"colector":
+			_collected.scale.y = 0.05
 		"fabricador":
 			_fab_glow = _model_light
 			_fab_glow.emission_energy_multiplier = 0.6
@@ -969,7 +989,7 @@ func _load_model(model: String) -> bool:
 				material = material.duplicate()
 				_model_light = material
 			part.set_surface_override_material(surface, material)
-		if node.name in ["Rotor", "Brazo", "Piston"]:
+		if node.name in ["Rotor", "Brazo", "Piston", "Aspas", "Barra", "Agua"]:
 			var pivot := Node3D.new()
 			pivot.position = node.position
 			add_child(pivot)
@@ -981,9 +1001,67 @@ func _load_model(model: String) -> bool:
 					_arm = pivot
 				"Piston":
 					_piston = pivot
+				"Aspas":
+					_spinner = pivot
+				"Barra":
+					_battery_bar = pivot
+				"Agua":
+					_collected = pivot
 		else:
 			part.transform = node.transform
 			add_child(part)
+	scene.free()
+	return true
+
+
+## Los frutos del bancal: uno por verdura lista, en los sitios de los brotes
+## del modelo; se esconden o se enseñan según lo que haya.
+func _add_fruits_by_code() -> void:
+	var fruit := SphereMesh.new()
+	fruit.radius = 0.08
+	fruit.height = 0.15
+	fruit.radial_segments = 6
+	fruit.rings = 3
+	var red := StandardMaterial3D.new()
+	red.albedo_color = Color(0.9, 0.25, 0.12)
+	red.roughness = 0.6
+	for i in 6:
+		for j in 2:
+			var ripe := _mesh(fruit, Vector3(-0.65 + i * 0.26, 0.76, -0.18 + j * 0.36), red)
+			ripe.visible = false
+			_fruits.append(ripe)
+
+
+## Los insectos del criadero: seis puntos amarillos que dan vueltas.
+func _add_insects_by_code() -> void:
+	var bug := StandardMaterial3D.new()
+	bug.albedo_color = Color(1.0, 0.85, 0.2)
+	bug.emission_enabled = true
+	bug.emission = Color(0.4, 0.3, 0.0)
+	for i in 6:
+		var insect := _detail(Vector3(0.07, 0.05, 0.07), Vector3(0, 1.0, 0), bug)
+		insect.set_meta("phase", i * 1.7)
+		_insects.append(insect)
+
+
+## Cuelga de "parent" las mallas de models/<modelo>.glb con los materiales de la
+## paleta, sin piezas animadas (róver, dron, hélices). "flip" gira el modelo 180°
+## sobre Y (la rueda izquierda). false si el modelo no existe.
+static func attach_model(model: String, parent: Node3D, flip := false) -> bool:
+	var path := "res://models/%s.glb" % model
+	if not ResourceLoader.exists(path):
+		return false
+	var scene: Node3D = (load(path) as PackedScene).instantiate()
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var part := MeshInstance3D.new()
+		part.mesh = node.mesh
+		for surface in part.mesh.get_surface_count():
+			var source := part.mesh.surface_get_material(surface)
+			part.set_surface_override_material(surface, _palette_material(source.resource_name if source else "mate"))
+		part.transform = node.transform
+		if flip:
+			part.rotate_y(PI)
+		parent.add_child(part)
 	scene.free()
 	return true
 
@@ -1307,7 +1385,7 @@ func make_ghost(material: Material) -> void:
 			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif child is Label3D:
 			child.visible = false
-	for pivot in [_rotor, _arm, _piston]:
+	for pivot in [_rotor, _arm, _piston, _spinner, _battery_bar, _collected]:
 		if pivot:
 			for child in pivot.get_children():
 				if child is MeshInstance3D:

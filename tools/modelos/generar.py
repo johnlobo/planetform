@@ -16,9 +16,12 @@ import kit  # noqa: E402
 MODELOS = [
     "perforadora", "panel", "generador", "geotermico", "liberador", "torre", "antena",
     "telepuerto", "terminal", "fabricador", "almacen", "taquilla", "cama", "farola", "pantalla",
+    "bateria", "calentador", "calentador_avanzado", "turbina", "generador_avanzado", "compresor", "cargador",
+    "bomba", "extractor", "colector", "cultivo", "drones", "insectos",
+    "rover", "rover_rueda", "dron", "dron_helice",
 ]
 # Modelos que comparten script: nombre del .glb -> (módulo, argumento)
-EXTRA = {"monitor": ("pantalla", "monitor")}
+EXTRA = {"monitor": ("pantalla", "monitor"), "extractor_titanio": ("extractor", "extractor_titanio")}
 
 
 def main():
