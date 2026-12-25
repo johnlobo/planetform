@@ -20,10 +20,23 @@ MODELOS = [
     "bomba", "extractor", "colector", "cultivo", "drones", "insectos",
     "rover", "rover_rueda", "dron", "dron_helice",
     "arbol", "musgo", "mano", "mano_taladro", "mano_broca", "mano_pinzas",
+    # Naves: restos (variante _b con otros colores y detalles) y piezas de la nave principal.
+    "resto_contenedor_roto", "nave_reactor", "nave_tuberias", "nave_deposito", "nave_caja_control",
+    "nave_vitrina", "nave_panel_mandos", "nave_asiento", "nave_consola_pared", "nave_bitacora",
+    "nave_estanteria", "nave_chatarra_consola", "nave_chatarra_placa",
+    "nave_motor", "nave_antena_techo", "nave_tren_pata", "nave_tren_pie",
 ]
 # Modelos que comparten script: nombre del .glb -> (módulo, argumento)
 EXTRA = {"monitor": ("pantalla", "monitor"), "extractor_titanio": ("extractor", "extractor_titanio"),
-         "arbol_modificado": ("arbol", "arbol_modificado")}
+         "arbol_modificado": ("arbol", "arbol_modificado"),
+         "resto_contenedor_oxido": ("resto_contenedor", "oxido"), "resto_contenedor_azul": ("resto_contenedor", "azul")}
+EXTRA["nave_ala_a"] = ("nave_ala", "a")
+EXTRA["nave_ala_b"] = ("nave_ala", "b")
+EXTRA["nave_mesa_a"] = ("nave_mesa", "a")
+EXTRA["nave_mesa_b"] = ("nave_mesa", "b")
+for _resto in ("chatarra", "deposito", "ala", "cabina", "motor", "casco"):
+    EXTRA["resto_" + _resto] = ("resto_" + _resto, "a")
+    EXTRA["resto_%s_b" % _resto] = ("resto_" + _resto, "b")
 
 
 def main():
