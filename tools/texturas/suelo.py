@@ -95,16 +95,27 @@ h = 0.5 * plate + 0.15 * curl * plate + 0.08 * grain
 alb = 0.5 + 0.05 * (cellv - 0.5) + 0.08 * (grain - 0.5) - 0.2 * crack + 0.04 * curl * plate
 save("oxido", alb, h, 5)
 
-# Campo de hielo: ondas de viento, escarcha y fracturas finas.
-wp = warp(0.08, 10)
-ripple = 0.5 + 0.5 * np.sin(2 * np.pi * (yy * 9 + wp[..., 0] * 6 + xx * 2))
+# Campo de hielo: ondulaciones suaves e irregulares (sin rayas regulares que
+# de lejos se ven como líneas), escarcha y fracturas finas.
+soft = fbm(2.4, seed=14)
+swell = fbm(2.0, lo=2, seed=26)
 f1, f2, _ = voronoi(9, 11, warp(0.04, 12))
 frac = 1 - smooth(0.0, 0.004, f2 - f1)
 spark = (fbm(0.0, seed=13) > 0.82).astype(float)
-soft = fbm(2.4, seed=14)
-h = 0.3 * ripple + 0.3 * soft - 0.2 * frac
-alb = 0.5 + 0.05 * (ripple - 0.5) + 0.08 * (soft - 0.5) - 0.12 * frac + 0.08 * spark
-save("hielo", alb, h, 4)
+h = 0.25 * swell + 0.25 * soft - 0.2 * frac
+alb = 0.5 + 0.03 * (swell - 0.5) + 0.07 * (soft - 0.5) - 0.12 * frac + 0.08 * spark
+save("hielo", alb, h, 3)
+
+# Salar: costra de sal en placas poligonales con bordes levantados y granos claros.
+f1, f2, cid = voronoi(45, 30, warp(0.03, 31))
+edge = f2 - f1
+ridge = 1 - smooth(0.0, 0.035, edge)
+seam = 1 - smooth(0.0, 0.006, edge)
+cellv = np.random.default_rng(32).random(45)[cid]
+grain = fbm(0.4, seed=33)
+h = 0.3 + 0.35 * ridge + 0.1 * (cellv - 0.5) + 0.06 * grain - 0.1 * seam
+alb = 0.5 + 0.05 * (cellv - 0.5) + 0.07 * (grain - 0.5) + 0.05 * ridge - 0.08 * seam
+save("sal", alb, h, 5)
 
 # Mesetas de basalto: grava oscura angulosa.
 f1, f2, cid = voronoi(600, 15, warp(0.01, 16))

@@ -109,19 +109,23 @@ const PLATEAU_TO := 0.3
 # Por encima de esta altura el mapa pone "montaña".
 const MOUNTAIN_BIOME_HEIGHT := 28.0
 
-## Muestra de texturas del suelo: 0 sin texturas, 1 una textura suave solo de
-## color, 2 una textura por bioma con relieve.
-var texture_mode := 2
+## Texturas del suelo. La malla lleva en UV los pesos de polvo y óxido, en UV2.x
+## el de hielo (el de basalto es lo que falta hasta 1) y en UV2.y el material:
+## de 0 a 1 es suelo (el valor es la cantidad de sal del salar), 2 roca y 3 nieve.
+const MATERIAL_ROCK := 2.0
+const MATERIAL_SNOW := 3.0
 const TERRAIN_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 uniform vec4 tint : source_color = vec4(1.0);
-uniform int mode = 2;
+// Se apaga con F4 para comparar (solo depuración).
+uniform bool textured = true;
 uniform float scale = 0.25;
 uniform sampler2D t_polvo : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_oxido : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_hielo : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_basalto : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_sal : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_roca : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_nieve : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wpos;
@@ -145,35 +149,35 @@ vec4 two_scales(sampler2D t, vec2 p) {
 }
 
 vec4 ground_sample(vec2 p) {
-	if (mode == 1) {
-		return two_scales(t_polvo, p);
-	}
 	vec4 s = vec4(0.0);
 	if (bw.x > 0.01) { s += two_scales(t_polvo, p) * bw.x; }
 	if (bw.y > 0.01) { s += two_scales(t_oxido, p) * bw.y; }
 	if (bw.z > 0.01) { s += two_scales(t_hielo, p) * bw.z; }
 	if (bw.w > 0.01) { s += two_scales(t_basalto, p) * bw.w; }
-	return s / max(bw.x + bw.y + bw.z + bw.w, 0.001);
+	s /= max(bw.x + bw.y + bw.z + bw.w, 0.001);
+	// Salar: su propia textura de placas de sal.
+	if (mat > 0.01) { s = mix(s, two_scales(t_sal, p), mat); }
+	return s;
 }
 
 void fragment() {
 	vec3 base = COLOR.rgb * mix(vec3(1.0), tint.rgb, COLOR.a);
 	ALBEDO = base;
 	ROUGHNESS = 1.0;
-	if (mode > 0) {
+	if (textured) {
 		float dist = length(wpos - CAMERA_POSITION_WORLD);
 		vec3 n = normalize(wnrm);
 		vec3 w = pow(abs(n), vec3(4.0));
 		w /= (w.x + w.y + w.z);
 		vec4 s;
 		vec3 bump;
-		if (mat < 0.5) {
+		if (mat < 1.5) {
 			// Suelo: proyección desde arriba.
 			s = ground_sample(wpos.xz);
 			bump = vec3(s.g * 2.0 - 1.0, 0.0, s.b * 2.0 - 1.0);
 		} else {
 			// Roca y nieve: triplanar, para que las laderas no se estiren.
-			bool snow = mat > 1.5;
+			bool snow = mat > 2.5;
 			vec4 sx = snow ? two_scales(t_nieve, wpos.zy) : two_scales(t_roca, wpos.zy);
 			vec4 sy = snow ? two_scales(t_nieve, wpos.xz) : two_scales(t_roca, wpos.xz);
 			vec4 sz = snow ? two_scales(t_nieve, wpos.xy) : two_scales(t_roca, wpos.xy);
@@ -184,12 +188,9 @@ void fragment() {
 		}
 		// De lejos el detalle se suaviza para que no haga dibujos raros.
 		float near = 1.0 - smoothstep(25.0, 140.0, dist) * 0.6;
-		float strength = (mode == 1 ? 0.55 : 0.8) * near;
-		ALBEDO = base * clamp(1.0 + (s.r - 0.5) * 2.0 * strength, 0.3, 1.8);
-		if (mode == 2) {
-			vec3 pn = normalize(n + bump * 0.7 * near);
-			NORMAL = normalize((VIEW_MATRIX * vec4(pn, 0.0)).xyz);
-		}
+		ALBEDO = base * clamp(1.0 + (s.r - 0.5) * 2.0 * 0.8 * near, 0.3, 1.8);
+		vec3 pn = normalize(n + bump * 0.7 * near);
+		NORMAL = normalize((VIEW_MATRIX * vec4(pn, 0.0)).xyz);
 	}
 }
 """
@@ -239,10 +240,6 @@ var _last_pos := Vector3.ZERO
 var _avoid := {}
 # Sitios recónditos por trozo (Vector2i), para excavar el terreno.
 var _sites := {}
-# Muestra de texturas: listas UV del trozo que se está haciendo y material del último triángulo.
-var _uvs := PackedVector2Array()
-var _uvs2 := PackedVector2Array()
-var _last_material := 0.0
 
 
 func _init() -> void:
@@ -278,9 +275,8 @@ func build(around: Vector3) -> void:
 	# se tiñe con el color de la etapa, o roca y nieve, que no cambian.
 	shader.code = TERRAIN_SHADER
 	material.shader = shader
-	for name in ["polvo", "oxido", "hielo", "basalto", "roca", "nieve"]:
+	for name in ["polvo", "oxido", "hielo", "basalto", "sal", "roca", "nieve"]:
 		material.set_shader_parameter("t_" + name, load("res://textures/suelo/%s.png" % name))
-	material.set_shader_parameter("mode", texture_mode)
 	_deco_material.vertex_color_use_as_albedo = true
 	_deco_material.roughness = 1.0
 	_build_deco_meshes()
@@ -1112,7 +1108,7 @@ func _mesh_start(center: Vector3, step: float, size: float) -> Dictionary:
 	normals.resize(verts.size())
 	var colors := PackedColorArray()
 	colors.resize(verts.size())
-	# UV = pesos de polvo y óxido; UV2 = peso de hielo y material (0 suelo, 1 roca, 2 nieve).
+	# UV y UV2: pesos de bioma y material, ver TERRAIN_SHADER.
 	var uvs := PackedVector2Array()
 	uvs.resize(verts.size())
 	var uvs2 := PackedVector2Array()
@@ -1155,8 +1151,8 @@ func _mesh_rows(st: Dictionary, until: int) -> void:
 	var verts: PackedVector3Array = st["verts"]
 	var normals: PackedVector3Array = st["normals"]
 	var colors: PackedColorArray = st["colors"]
-	_uvs = st["uvs"]
-	_uvs2 = st["uvs2"]
+	var uvs: PackedVector2Array = st["uvs"]
+	var uvs2: PackedVector2Array = st["uvs2"]
 	var center: Vector3 = st["center"]
 	var offset := Vector3(center.x, 0.0, center.z)
 	var width := cells + 1
@@ -1172,8 +1168,8 @@ func _mesh_rows(st: Dictionary, until: int) -> void:
 			var c := Vector3(lx, heights[ia + 1], lz + step)
 			var d := Vector3(lx + step, heights[ib + 1], lz + step)
 			# Cada cuadro se parte en (a, b, c) y (b, d, c), como en surface_height.
-			n = _triangle(verts, normals, colors, n, a, b, c, offset, weights, ia, ib, ia + 1)
-			n = _triangle(verts, normals, colors, n, b, d, c, offset, weights, ib, ib + 1, ia + 1)
+			n = _triangle(verts, normals, colors, uvs, uvs2, n, a, b, c, offset, weights, ia, ib, ia + 1)
+			n = _triangle(verts, normals, colors, uvs, uvs2, n, b, d, c, offset, weights, ib, ib + 1, ia + 1)
 	st["n"] = n
 	st["row"] = until
 
@@ -1222,7 +1218,7 @@ func _mesh_finish(st: Dictionary) -> Array:
 				normals[n] = out
 				colors[n] = Color(0.45, 0.42, 0.4, 0.0)
 				uvs[n] = Vector2(1.0, 0.0)
-				uvs2[n] = Vector2(0.0, 1.0)
+				uvs2[n] = Vector2(0.0, MATERIAL_ROCK)
 				n += 1
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -1238,10 +1234,12 @@ func _mesh_finish(st: Dictionary) -> Array:
 
 ## Escribe el triángulo en la posición n de las listas y devuelve la siguiente.
 ## ia, ib e ic son los índices de sus vértices en "weights" (pesos de bioma).
-func _triangle(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, n: int, a: Vector3, b: Vector3, c: Vector3, offset: Vector3, weights: PackedFloat32Array, ia: int, ib: int, ic: int) -> int:
+func _triangle(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, uvs2: PackedVector2Array, n: int, a: Vector3, b: Vector3, c: Vector3, offset: Vector3, weights: PackedFloat32Array, ia: int, ib: int, ic: int) -> int:
 	var normal := (c - a).cross(b - a).normalized()
 	var mid := weights_mean(weights, ia, ib, ic)
-	var color := _shade(a + offset, b + offset, c + offset, normal, mid)
+	var shade := _shade(a + offset, b + offset, c + offset, normal, mid)
+	var color: Color = shade[0]
+	var material: float = shade[1]
 	verts[n] = a
 	verts[n + 1] = b
 	verts[n + 2] = c
@@ -1250,8 +1248,8 @@ func _triangle(verts: PackedVector3Array, normals: PackedVector3Array, colors: P
 		normals[n + k] = normal
 		colors[n + k] = color
 		var at: int = idx[k] * 4
-		_uvs[n + k] = Vector2(weights[at], weights[at + 1])
-		_uvs2[n + k] = Vector2(weights[at + 2], _last_material)
+		uvs[n + k] = Vector2(weights[at], weights[at + 1])
+		uvs2[n + k] = Vector2(weights[at + 2], material)
 	return n + 3
 
 
@@ -1263,32 +1261,30 @@ static func weights_mean(weights: PackedFloat32Array, ia: int, ib: int, ic: int)
 	return out
 
 
-## Color de un triángulo. Suelo (alfa 1): gris más oscuro en pendiente y en los
-## valles, que se tiñe según la etapa. Roca y nieve (alfa 0): color propio.
-func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array) -> Color:
+## Color y material de un triángulo, como [color, material]. Suelo (alfa 1): gris
+## más oscuro en pendiente y en los valles, que se tiñe según la etapa; el material
+## es su cantidad de sal. Roca y nieve (alfa 0): color propio.
+func _shade(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, weights: Array) -> Array:
 	var mid := (a + b + c) / 3.0
 	var flat := absf(normal.y)
 	var jitter := _hash(mid.x, mid.z) * 0.1 - 0.05
-	_last_material = 0.0
 	if mid.y > SNOW_HEIGHT and flat > 0.6 and float(weights[3]) < 0.5:
-		_last_material = 2.0
 		var s := 0.9 + jitter
-		return Color(s, s + 0.02, s + 0.06, 0.0)
+		return [Color(s, s + 0.02, s + 0.06, 0.0), MATERIAL_SNOW]
 	if flat < ROCK_SLOPE or mid.y > ROCK_HEIGHT:
-		_last_material = 1.0
 		var r := 0.22 + 0.12 * flat + jitter
 		var rock := _blend(ROCK_TINT, weights)
-		return Color(r * rock.r, r * 0.97 * rock.g, r * 1.02 * rock.b, 0.0)
+		return [Color(r * rock.r, r * 0.97 * rock.g, r * 1.02 * rock.b, 0.0), MATERIAL_ROCK]
 	var height := clampf((mid.y + HEIGHT) / (2.0 * HEIGHT), 0.0, 1.0)
 	var v := 0.7 + 0.2 * flat + 0.15 * height + jitter
 	var salt := layout.salt_amount(mid.x, mid.z) if float(weights[1]) > 0.0 else 0.0
 	if salt > 0.0:
 		# Salar: blanco, sin teñir con el color de la etapa.
 		var white := 0.55 + jitter
-		return Color(lerpf(v, white, salt), lerpf(v, white, salt), lerpf(v, white * 0.98, salt), 1.0 - salt)
+		return [Color(lerpf(v, white, salt), lerpf(v, white, salt), lerpf(v, white * 0.98, salt), 1.0 - salt), salt]
 	var ground := _blend(GROUND_TINT, weights)
 	# Donde no manda la llanura, el color de la etapa pesa menos.
-	return Color(v * ground.r, v * ground.g, v * ground.b, 1.0 - (1.0 - TINT_KEPT) * (1.0 - float(weights[0])))
+	return [Color(v * ground.r, v * ground.g, v * ground.b, 1.0 - (1.0 - TINT_KEPT) * (1.0 - float(weights[0]))), 0.0]
 
 
 ## Valor de la lista mezclado según los pesos de los biomas.
