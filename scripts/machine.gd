@@ -17,6 +17,8 @@ var _spinner: Node3D
 # Pieza que gira sobre el eje vertical (broca de la perforadora, ventilador
 # del compresor).
 var _rotor: Node3D
+## false dibuja las máquinas con primitivas aunque tengan modelo (para comparar).
+static var use_models := true
 # La bomba de agua: cabezal que sube y baja.
 var _piston: Node3D
 # Segundos acumulados de producción (agua de la bomba, verduras del bancal).
@@ -155,53 +157,11 @@ func setup(machine_kind: String) -> void:
 			material.emission = Color(0.8, 0.25, 0.05)
 			shape.size = Vector3(2.0, 2.4, 2.0)
 		"perforadora":
-			# Torre de perforación con la broca girando y un respiradero de gas.
-			var base := BoxMesh.new()
-			base.size = Vector3(1.6, 0.3, 1.6)
-			mesh_instance.mesh = base
-			mesh_instance.position.y = 0.15
-			material.albedo_color = Color(0.45, 0.47, 0.5)
 			shape.size = Vector3(1.6, 3.0, 1.6)
-			var frame := StandardMaterial3D.new()
-			frame.albedo_color = Color(0.95, 0.7, 0.15)
-			for corner in [Vector3(-0.6, 0, -0.6), Vector3(0.6, 0, -0.6), Vector3(-0.6, 0, 0.6), Vector3(0.6, 0, 0.6)]:
-				var leg := BoxMesh.new()
-				leg.size = Vector3(0.1, 2.7, 0.1)
-				var part := _mesh(leg, Vector3(corner.x * 0.67, 1.6, corner.z * 0.67), frame)
-				# Patas inclinadas hacia el centro: torre en forma de pirámide.
-				part.rotation = Vector3(-corner.z * 0.25, 0, corner.x * 0.25)
-			_detail(Vector3(0.5, 0.15, 0.5), Vector3(0, 2.95, 0), frame)
-			_rotor = Node3D.new()
-			_rotor.position.y = 0.3
-			add_child(_rotor)
-			var bit := CylinderMesh.new()
-			bit.top_radius = 0.12
-			bit.bottom_radius = 0.03
-			bit.height = 2.4
-			bit.radial_segments = 5
-			var steel := StandardMaterial3D.new()
-			steel.albedo_color = Color(0.7, 0.72, 0.75)
-			steel.metallic = 0.6
-			_mesh(bit, Vector3(0, 1.1, 0), steel, _rotor)
-			var arm := BoxMesh.new()
-			arm.size = Vector3(0.5, 0.06, 0.06)
-			_mesh(arm, Vector3(0, 2.2, 0), frame, _rotor)
-			var gas := StandardMaterial3D.new()
-			gas.albedo_color = Color(0.75, 0.6, 1.0)
-			gas.emission_enabled = true
-			gas.emission = Color(0.45, 0.3, 0.8)
-			var vent := CylinderMesh.new()
-			vent.top_radius = 0.12
-			vent.bottom_radius = 0.16
-			vent.height = 0.8
-			vent.radial_segments = 6
-			_mesh(vent, Vector3(0.6, 0.7, 0.6), material)
-			var glow := CylinderMesh.new()
-			glow.top_radius = 0.1
-			glow.bottom_radius = 0.1
-			glow.height = 0.05
-			glow.radial_segments = 6
-			_mesh(glow, Vector3(0.6, 1.11, 0.6), gas)
+			if use_models and _load_model("perforadora"):
+				pass
+			else:
+				_drill_rig_by_code(mesh_instance, material)
 		"compresor":
 			# Dos tanques tumbados y un ventilador grande encima.
 			var plinth := BoxMesh.new()
@@ -911,6 +871,77 @@ func setup(machine_kind: String) -> void:
 		update_screen()
 	_merge_static_parts()
 
+
+
+## Carga models/<nombre>.glb: sus mallas pasan a ser hijas de la máquina y el
+## nodo "Rotor", si lo hay, es la pieza que gira. false si no existe.
+func _load_model(model: String) -> bool:
+	var path := "res://models/%s.glb" % model
+	if not ResourceLoader.exists(path):
+		return false
+	var scene: Node3D = (load(path) as PackedScene).instantiate()
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var part := MeshInstance3D.new()
+		part.mesh = node.mesh
+		if node.name == "Rotor":
+			_rotor = Node3D.new()
+			_rotor.position = node.position
+			add_child(_rotor)
+			_rotor.add_child(part)
+		else:
+			part.transform = node.transform
+			add_child(part)
+	scene.free()
+	return true
+
+## Perforadora hecha con primitivas (la de antes del modelo glTF).
+func _drill_rig_by_code(mesh_instance: MeshInstance3D, material: StandardMaterial3D) -> void:
+	# Torre de perforación con la broca girando y un respiradero de gas.
+	var base := BoxMesh.new()
+	base.size = Vector3(1.6, 0.3, 1.6)
+	mesh_instance.mesh = base
+	mesh_instance.position.y = 0.15
+	material.albedo_color = Color(0.45, 0.47, 0.5)
+	var frame := StandardMaterial3D.new()
+	frame.albedo_color = Color(0.95, 0.7, 0.15)
+	for corner in [Vector3(-0.6, 0, -0.6), Vector3(0.6, 0, -0.6), Vector3(-0.6, 0, 0.6), Vector3(0.6, 0, 0.6)]:
+		var leg := BoxMesh.new()
+		leg.size = Vector3(0.1, 2.7, 0.1)
+		var part := _mesh(leg, Vector3(corner.x * 0.67, 1.6, corner.z * 0.67), frame)
+		# Patas inclinadas hacia el centro: torre en forma de pirámide.
+		part.rotation = Vector3(-corner.z * 0.25, 0, corner.x * 0.25)
+	_detail(Vector3(0.5, 0.15, 0.5), Vector3(0, 2.95, 0), frame)
+	_rotor = Node3D.new()
+	_rotor.position.y = 0.3
+	add_child(_rotor)
+	var bit := CylinderMesh.new()
+	bit.top_radius = 0.12
+	bit.bottom_radius = 0.03
+	bit.height = 2.4
+	bit.radial_segments = 5
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.7, 0.72, 0.75)
+	steel.metallic = 0.6
+	_mesh(bit, Vector3(0, 1.1, 0), steel, _rotor)
+	var arm := BoxMesh.new()
+	arm.size = Vector3(0.5, 0.06, 0.06)
+	_mesh(arm, Vector3(0, 2.2, 0), frame, _rotor)
+	var gas := StandardMaterial3D.new()
+	gas.albedo_color = Color(0.75, 0.6, 1.0)
+	gas.emission_enabled = true
+	gas.emission = Color(0.45, 0.3, 0.8)
+	var vent := CylinderMesh.new()
+	vent.top_radius = 0.12
+	vent.bottom_radius = 0.16
+	vent.height = 0.8
+	vent.radial_segments = 6
+	_mesh(vent, Vector3(0.6, 0.7, 0.6), material)
+	var glow := CylinderMesh.new()
+	glow.top_radius = 0.1
+	glow.bottom_radius = 0.1
+	glow.height = 0.05
+	glow.radial_segments = 6
+	_mesh(glow, Vector3(0.6, 1.11, 0.6), gas)
 
 ## Junta en pocas mallas las piezas que nunca se mueven ni cambian de brillo;
 ## las que se animan (giran, suben, se encienden, se esconden) se quedan sueltas.
