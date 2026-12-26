@@ -8,6 +8,8 @@ const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Menu := preload("res://scripts/menu.gd")
 const DebugOverlay := preload("res://scripts/debug_overlay.gd")
+const JankLog := preload("res://scripts/jank_log.gd")
+const Tour := preload("res://scripts/tour.gd")
 const Placer := preload("res://scripts/placer.gd")
 const Module := preload("res://scripts/module.gd")
 const WaterBody := preload("res://scripts/water_body.gd")
@@ -122,6 +124,11 @@ func _setup_materials() -> void:
 
 
 func _ready() -> void:
+	# Con --tour (ver scripts/tour.gd) se juega siempre una partida nueva y no se guarda.
+	var touring := Tour.requested()
+	if touring:
+		Game.no_save = true
+		Game.skip_title = true
 	rng.seed = 42
 	deco_rng.seed = 99
 	var loaded := Game.load_game()
@@ -158,7 +165,12 @@ func _ready() -> void:
 	add_child(hud)
 	var menu := Menu.new()
 	add_child(menu)
-	add_child(DebugOverlay.new())
+	var overlay := DebugOverlay.new()
+	add_child(overlay)
+	var jank := JankLog.new()
+	jank.world = self
+	add_child(jank)
+	overlay.jank = jank
 	menu.opened.connect(hud.on_menu_opened)
 	menu.closed.connect(hud.on_menu_closed)
 	Game.place_requested.connect(_on_place_requested)
@@ -170,11 +182,16 @@ func _ready() -> void:
 	# Dibuja una vez cada material y luz detrás de una pantalla de carga, para
 	# que los shaders no se compilen con tirones durante la partida.
 	await Warmup.run(self)
+	jank.enabled = true
 	# Tras pulsar "Nueva partida" se entra directamente a jugar.
 	if Game.skip_title:
 		Game.skip_title = false
 	else:
 		menu.open_title(loaded)
+	if touring:
+		var tour := Tour.new()
+		add_child(tour)
+		tour.start(self, jank)
 
 
 func _process(delta: float) -> void:
