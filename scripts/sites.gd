@@ -36,6 +36,7 @@ const CRATER_DEPTH := 6.0 # metros que se hunde el centro
 const CRATER_RIM := 1.5 # y lo que se levanta el borde
 # Media anchura de la boca y del pasillo excavado delante.
 const MOUTH_HALF := 4.5
+const PIT_CLEAR := 6.0 # lo que se aparta lo que hay en el vestíbulo del pozo de la bajada
 # Radio que ocupa cada sitio: dentro no se ponen rocas, árboles ni depósitos.
 const RADIUS := {"cueva": CAVE_MAX_RADIUS + 24.0, "nave": 8.0, "crater": CRATER_RADIUS + 8.0}
 
@@ -133,7 +134,7 @@ static func cave_shell(world: Node3D, site: Dictionary, center: Vector3, id: Str
 	# La sala es una bóveda con otra por fuera, ROCK metros más grande, para
 	# que la piedra tenga grosor. Se entra por un túnel de roca maciza.
 	# Con galerías, la bajada pasa por debajo del fondo: ahí no hay roca enterrada.
-	var gap: bool = site.has("net")
+	var gap := float(site["net"]["pit"]["theta"]) if site.has("net") else NAN
 	_dome(st, faces, r, h, elong, rng, pal, gap)
 	_dome(st, faces, r + ROCK, h + ROCK, elong, rng, outer_pal, gap)
 	_tunnel(world, st, faces, pos, basis, rng, no_glow, outer_pal, r, h)
@@ -205,7 +206,7 @@ static func cave_contents(state: Dictionary) -> Node3D:
 		var dir: Vector2 = net["pit"]["dir"]
 		var side := Vector2(-dir.y, dir.x)
 		for k in range(0, int(net["pit"]["len"]) + 6, 2):
-			for off: float in [-2.4, 0.0, 2.4]:
+			for off: float in [-4.8, -2.4, 0.0, 2.4, 4.8]:
 				var q: Vector2 = from + dir * k + side * off
 				var l := basis.inverse() * Vector3(q.x, 0, q.y)
 				taken.append(Vector2(l.x, l.z))
@@ -241,14 +242,14 @@ static func _pit_distance(net: Dictionary, basis: Basis, local: Vector3) -> floa
 	return Vector2(w.x, w.z).distance_to(from + dir * t)
 
 
-## El punto, o el más cercano que quede a más de 4 m del pozo, probando hacia los lados.
+## El punto, o el más cercano que quede a más de 6 m del pozo, probando hacia los lados.
 static func _off_pit(net: Dictionary, basis: Basis, local: Vector3, r: float) -> Vector3:
-	if net.is_empty() or _pit_distance(net, basis, local) > 4.0:
+	if net.is_empty() or _pit_distance(net, basis, local) > PIT_CLEAR:
 		return local
-	for k in range(1, 8):
+	for k in range(1, 12):
 		for side in [1.0, -1.0]:
 			var q: Vector3 = local + Vector3(side * 1.5 * k, 0, 0)
-			if _pit_distance(net, basis, q) > 4.0 and Vector2(q.x, q.z).length() < r * 0.85:
+			if _pit_distance(net, basis, q) > PIT_CLEAR and Vector2(q.x, q.z).length() < r * 0.85:
 				return q
 	return local
 
@@ -494,7 +495,7 @@ static func crater(world: Node3D, pos: Vector3, rot: float, center: Vector3, bou
 
 ## Bóveda de anillos desde algo por debajo del suelo hasta arriba, con los
 ## vértices movidos al azar para que parezca roca y la boca hacia +Z.
-static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, height: float, elong: float, rng: RandomNumberGenerator, pal: Dictionary, back_gap := false) -> void:
+static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, height: float, elong: float, rng: RandomNumberGenerator, pal: Dictionary, gap_theta := NAN) -> void:
 	var points := []
 	for i in CAVE_RINGS + 1:
 		var ring := []
@@ -517,7 +518,7 @@ static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, hei
 			var k := (j + 1) % CAVE_SEGMENTS
 			# El anillo de abajo del fondo queda enterrado donde pasa la bajada (el
 			# azar se gasta igual, para que lo demás no cambie de sitio).
-			var emit := not (back_gap and i == 0 and absf(mid - PI) < 0.75)
+			var emit := is_nan(gap_theta) or i > 0 or absf(wrapf(mid - gap_theta, -PI, PI)) > 0.9
 			_quad(st, faces, points[i][j], points[i][k], points[i + 1][j], points[i + 1][k], rng, pal, emit)
 
 

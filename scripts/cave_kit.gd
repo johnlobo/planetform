@@ -19,7 +19,9 @@ const COVER := 1.0 # y tierra encima
 const MAX_DEPTH := 30.0
 const MAX_FAR := 75.0 # lo más lejos de la boca
 const PIT_LEN := 12.5 # largo del pozo con rampa, ya dentro del vestíbulo
-const PIT_SLOPE := 8.0 / 18.0
+const PIT_EXTRA := 0.7 # lo que el pozo es más ancho (de cada lado) que la galería
+const HALL_STUB := 3.0 # tramo que sale de cada salida de una sala
+const GRID := 2.5 # separación de los vértices del terreno (Terrain.STEP)
 const CELL := 1.25
 const CLIP := 0.0 # el suelo del vestíbulo: lo de arriba es del vestíbulo
 const BIG := 1000.0
@@ -55,7 +57,9 @@ static func _piece(kind: String, p: Vector2, dir: Vector2, y: float, rng: Random
 			var length := 10.0 if kind == "recto" else (12.0 if kind == "rampa" else 18.0)
 			var dy := 0.0 if kind == "recto" else (-4.0 if kind == "rampa" else -8.0)
 			var end := p + dir * length
-			segs.append(_seg(Vector3(p.x, y, p.y), Vector3(end.x, y + dy, end.y), w, w, h, h))
+			# La bajada empieza ancha: el pozo tiene que ser más ancho que dos cuadros del terreno.
+			var wide := w + PIT_EXTRA if kind == "bajada" else w
+			segs.append(_seg(Vector3(p.x, y, p.y), Vector3(end.x, y + dy, end.y), wide, w, h, h))
 			for i in range(1, 5):
 				var t := i / 4.0
 				samples.append([p + dir * length * t, y + dy * t, h, GAL_W / 2 + ROCK])
@@ -93,10 +97,13 @@ static func _piece(kind: String, p: Vector2, dir: Vector2, y: float, rng: Random
 			for k in 6:
 				samples.append([c + Vector2.from_angle(k * TAU / 6) * rr * 0.75, y, hh * 0.6, 0.0])
 			if kind == "sala":
+				# De cada salida sale un tramo corto: dos cúpulas pegadas solo se tocan en un punto.
 				var perp := Vector2(-dir.y, dir.x)
-				exits.append([c + dir * rr, dir, y])
-				exits.append([c + perp * rr, perp, y])
-				exits.append([c - perp * rr, -perp, y])
+				for out: Vector2 in [dir, perp, -perp]:
+					var rim := c + out * rr
+					var tip := c + out * (rr + HALL_STUB)
+					segs.append(_seg(Vector3(rim.x, y, rim.y), Vector3(tip.x, y, tip.y), w, w, h, h))
+					exits.append([tip, out, y])
 	return {"kind": kind, "segs": segs, "halls": halls, "samples": samples, "exits": exits}
 
 
@@ -212,6 +219,35 @@ static func _grow(st: Dictionary, port: Array, parent: int, want: int) -> bool:
 	return false
 
 
+## Dónde empieza el pozo si va por el eje "dir": en una línea de vértices del
+## terreno que pasa a mitad de camino hacia el fondo, a PIT_LEN metros de la
+## pared del vestíbulo. Relativo al sitio.
+static func _pit_start(pos: Vector3, basis: Basis, r: float, elong: float, dir: Vector2, back: Vector2) -> Vector2:
+	var world := Vector2(pos.x, pos.z) + back * (r * elong * 0.35)
+	if absf(dir.x) > 0.5:
+		world.y = roundf(world.y / GRID) * GRID
+	else:
+		world.x = roundf(world.x / GRID) * GRID
+	var origin := world - Vector2(pos.x, pos.z)
+	var inverse := basis.inverse()
+	var reach := 0.0
+	for k in 160:
+		var t := k * 0.25
+		var q := origin + dir * t
+		var l := inverse * Vector3(q.x, 0, q.y)
+		var rz := r * (elong if l.z < 0.0 else 1.0)
+		if (l.x / r) * (l.x / r) + (l.z / rz) * (l.z / rz) > 1.0:
+			break
+		reach = t
+	return origin + dir * (reach - PIT_LEN)
+
+
+## Ángulo (el de las bóvedas del vestíbulo: x = sen, z = cos) por el que sale el pozo.
+static func _exit_angle(basis: Basis, rel: Vector2) -> float:
+	var l := basis.inverse() * Vector3(rel.x, 0, rel.y)
+	return atan2(l.x, l.z)
+
+
 ## Genera la red de una cueva o {} si no cabe nada. "claimed" son los círculos
 ## de las redes de otras cuevas (se añaden los de esta). Siempre sale igual.
 static func generate(site: Dictionary, id: int, world_seed: int, height: Callable, claimed: Array) -> Dictionary:
@@ -223,9 +259,17 @@ static func generate(site: Dictionary, id: int, world_seed: int, height: Callabl
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([roundi(pos.x), roundi(pos.z), "red"]) + world_seed * 7919
 	var basis := Basis(Vector3.UP, float(site["rot"]))
-	var back: Vector3 = basis * Vector3(0, 0, -1)
-	var dir := Vector2(back.x, back.z).normalized()
-	var start := dir * (r * elong - PIT_LEN)
+	var back3: Vector3 = basis * Vector3(0, 0, -1)
+	var back := Vector2(back3.x, back3.z).normalized()
+	# El pozo va por un eje del mundo y por una línea de vértices del terreno,
+	# para que le toquen dos columnas enteras de cuadros (que se quitan).
+	var axes := [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]
+	axes.sort_custom(func(a: Vector2, b: Vector2): return a.dot(back) > b.dot(back))
+	var starts := {}
+	for axis: Vector2 in axes.slice(0, 3):
+		starts[axis] = _pit_start(pos, basis, r, elong, axis, back)
+	var dir: Vector2 = axes[0]
+	var start: Vector2 = starts[dir]
 	var st := {"pos": pos, "height": height, "id": id, "claimed": claimed, "rng": rng, "prof": prof,
 		"own": [[Vector2.ZERO, r * elong + ROCK, -1]], "pieces": [], "budget": 400, "final": false}
 	var t: Array = prof["target"]
@@ -237,13 +281,14 @@ static func generate(site: Dictionary, id: int, world_seed: int, height: Callabl
 	var best := {}
 	var own0: Array = st["own"].duplicate(true)
 	for extra_len in [0, 2, 4]:
-		for yaw in [0.0, 0.5, -0.5, 1.0, -1.0]:
+		for axis: Vector2 in axes.slice(0, 3):
 			st["pieces"] = []
 			st["own"] = own0.duplicate(true)
 			st["final"] = false
 			st["budget"] = 400
-			var d := dir.rotated(yaw)
-			var pc := _make("bajada", [start, d, 0.0], -1, st)
+			dir = axis
+			start = starts[axis]
+			var pc := _make("bajada", [start, axis, 0.0], -1, st)
 			if not _fits(pc, st):
 				continue
 			var pid := _place(pc, st)
@@ -251,22 +296,26 @@ static func generate(site: Dictionary, id: int, world_seed: int, height: Callabl
 			var ex: Array = pc["exits"][0]
 			if _grow(st, ex, pid, main_want + extra_len):
 				if st["final"]:
-					best = {"pieces": st["pieces"].duplicate(true), "own": st["own"].duplicate(true), "final": true}
+					best = {"pieces": st["pieces"].duplicate(true), "own": st["own"].duplicate(true), "final": true, "dir": axis, "start": start}
 					break
 				if best.is_empty():
-					best = {"pieces": st["pieces"].duplicate(true), "own": st["own"].duplicate(true), "final": false}
+					best = {"pieces": st["pieces"].duplicate(true), "own": st["own"].duplicate(true), "final": false, "dir": axis, "start": start}
 		if not best.is_empty() and best["final"]:
 			break
 	if best.is_empty():
 		# Mejor una red corta que ninguna: solo la bajada, si cabe.
 		st["pieces"] = []
 		st["own"] = own0.duplicate(true)
+		dir = axes[0]
+		start = starts[dir]
 		var pc := _make("bajada", [start, dir, 0.0], -1, st)
 		if not _fits(pc, st):
 			return {}
 		_place(pc, st)
 		pc["main"] = true
-		best = {"pieces": st["pieces"], "own": st["own"], "final": false}
+		best = {"pieces": st["pieces"], "own": st["own"], "final": false, "dir": dir, "start": start}
+	dir = best["dir"]
+	start = best["start"]
 	st["pieces"] = best["pieces"]
 	st["own"] = best["own"]
 	st["final"] = best["final"]
@@ -332,7 +381,7 @@ static func generate(site: Dictionary, id: int, world_seed: int, height: Callabl
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	return {"segs": segs, "halls": halls, "pieces": pieces, "round": prof["round"], "noise_amp": prof["noise"], "noise": noise,
 		"aabb": AABB(lo, hi - lo), "depth": -lowest, "final": st["final"], "kind": kind,
-		"pit": {"from": start, "dir": dir, "len": PIT_LEN}}
+		"pit": {"from": start, "dir": dir, "len": PIT_LEN, "theta": _exit_angle(basis, start + dir * PIT_LEN)}}
 
 
 # ------------------------------------------------------------------- campo
@@ -374,7 +423,7 @@ static func field(net: Dictionary, p: Vector3) -> float:
 		f = minf(f, _seg_f(p.x, p.y, p.z, s, rnd))
 	for h in net["halls"]:
 		f = minf(f, _hall_f(p.x, p.y, p.z, h))
-	f += (net["noise"] as FastNoiseLite).get_noise_3dv(p) * float(net["noise_amp"]) * 4.0
+	f += (net["noise"] as FastNoiseLite).get_noise_3dv(p) * float(net["noise_amp"]) * 4.0 * clampf((CLIP - p.y) / 2.0, 0.0, 1.0)
 	return maxf(f, p.y - CLIP)
 
 
@@ -392,7 +441,7 @@ static func pit_cell(net: Dictionary, x0: float, z0: float, x1: float, z1: float
 	var s: PackedFloat32Array = net["segs"][0]
 	var rnd: bool = net["round"]
 	for corner in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x0, z1), Vector2(x1, z1)]:
-		if _seg_f(corner.x, -0.7, corner.y, s, rnd) > -0.1:
+		if _seg_f(corner.x, -0.4, corner.y, s, rnd) > -0.05:
 			return false
 	return true
 
@@ -554,7 +603,8 @@ static func _collect(st: Dictionary, t0: int, budget_us: int) -> bool:
 		var j := (idx / nz) % ny
 		var i := idx / (nz * ny)
 		var p := Vector3(x0 + i * CELL, y0 + j * CELL, z0 + k * CELL)
-		var f := values[idx] + noise.get_noise_3dv(p) * amp
+		# Sin ruido junto al corte, para que el borde del pozo sea limpio.
+		var f := values[idx] + noise.get_noise_3dv(p) * amp * clampf((CLIP - p.y) / 2.0, 0.0, 1.0)
 		f = maxf(f, p.y - CLIP)
 		values[idx] = f
 		if f < 0.0:
