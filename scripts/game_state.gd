@@ -448,6 +448,10 @@ var threaded_loading := not OS.has_feature("web")
 ## naves ni cráteres, o sin las galerías de las cuevas.
 var debug_no_sites := false
 var debug_no_net := false
+## Solo para medir (--no-lights): quita las luces de cuevas y naves al crearlas.
+var debug_no_lights := false
+## Solo para medir (--sites-early): el trozo de un sitio se ve en cuanto está listo.
+var debug_sites_early := false
 var _skip_next_load := false
 # true tras empezar una nueva partida, para no volver a la pantalla de título.
 var skip_title := false

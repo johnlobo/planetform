@@ -604,7 +604,8 @@ func _show(key: Vector2i, d: float) -> void:
 	if chunk["far"] != null:
 		chunk["far"].visible = not near
 	if chunk["detail"] != null:
-		chunk["detail"].visible = near and chunk["stage"] >= LOAD_STEPS
+		var early: bool = Game.debug_sites_early and not chunk["site"].is_empty() and open
+		chunk["detail"].visible = (near or early) and chunk["stage"] >= LOAD_STEPS
 
 
 ## Cierra un bloque abierto y vuelve a dibujarlo entero. false si algún trozo
@@ -852,6 +853,8 @@ func _load_step(key: Vector2i, block := false) -> bool:
 	chunk["stage"] += 1
 	chunk["load_ms"] += (Time.get_ticks_usec() - t) / 1000.0
 	if chunk["stage"] >= LOAD_STEPS:
+		if Game.debug_no_lights:
+			_strip_lights(chunk["detail"])
 		loaded_chunks += 1
 		last_chunk_ms = chunk["load_ms"]
 		_show(key, _rect_distance(center, CHUNK / 2.0, _last_pos))
@@ -975,6 +978,15 @@ func _job_net(res: Dictionary, net: Dictionary, pal: Dictionary, seed_value: int
 	while not CaveKit.step(state, 1000000):
 		pass
 	res["state"] = state
+
+
+## Solo para medir: quita todas las luces de un nodo y sus hijos.
+func _strip_lights(node: Node) -> void:
+	for child in node.get_children():
+		if child is Light3D:
+			child.free()
+		else:
+			_strip_lights(child)
 
 
 func _is_start(center: Vector3) -> bool:
