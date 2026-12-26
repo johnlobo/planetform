@@ -27,6 +27,8 @@ var _gust_length := 0.0
 var _gust_pause := 0.0
 var _wind_level := 0.0 # volumen lineal actual del viento
 var _rain: AudioStreamPlayer
+var _drill: AudioStreamPlayer
+var _drill_level := 0.0 # volumen lineal actual del zumbido del rayo
 
 
 func _ready() -> void:
@@ -60,6 +62,11 @@ func _ready() -> void:
 	_rain.volume_db = linear_to_db(0.0001)
 	add_child(_rain)
 	_rain.play()
+	_drill = AudioStreamPlayer.new()
+	_drill.stream = _drill_loop()
+	_drill.volume_db = linear_to_db(0.0001)
+	add_child(_drill)
+	_drill.play()
 
 
 func _process(delta: float) -> void:
@@ -85,9 +92,14 @@ func _process(delta: float) -> void:
 	var rain := 0.0 if get_tree().paused else Game.rain()
 	var rain_db := RAIN_DB + (RAIN_SHELTER_DB if Game.sheltered or Game.in_cave else 0.0)
 	_rain.volume_db = linear_to_db(maxf(rain * db_to_linear(rain_db), 0.0001))
+	# Zumbido del rayo del taladro: entra y sale rápido mientras se recoge.
+	var mining := Game.mine_beam and not get_tree().paused
+	_drill_level = move_toward(_drill_level, 0.35 if mining else 0.0, 4.0 * delta)
+	_drill.volume_db = linear_to_db(maxf(_drill_level, 0.0001))
 
 
 func _exit_tree() -> void:
+	_drill.stop()
 	# Si el viento sigue sonando al cerrar, Godot avisa de recursos sin liberar.
 	_wind.stop()
 	_rain.stop()
@@ -104,6 +116,20 @@ func play(sound_name: String, pitch_jitter := 0.0, volume_db := 0.0) -> void:
 	player.pitch_scale = 1.0 + _rng.randf_range(-pitch_jitter, pitch_jitter)
 	player.volume_db = volume_db
 	player.play()
+
+
+## Zumbido eléctrico en bucle. Todas las frecuencias son enteras y el bucle
+## dura 1 s, así que empalma sin clic.
+func _drill_loop() -> AudioStreamWAV:
+	var samples := PackedFloat32Array()
+	var n := MIX_RATE
+	for i in n:
+		var t := float(i) / MIX_RATE
+		var hum := sin(TAU * 110.0 * t) * 0.5 + sin(TAU * 220.0 * t) * 0.3 + sin(TAU * 331.0 * t) * 0.15
+		var crackle := signf(sin(TAU * 47.0 * t)) * 0.15 * (0.5 + 0.5 * sin(TAU * 7.0 * t))
+		var wobble := 0.75 + 0.25 * sin(TAU * 13.0 * t)
+		samples.append((hum * wobble + crackle) * 0.6)
+	return _make_stream(samples, true)
 
 
 func _make_stream(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:

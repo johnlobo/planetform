@@ -415,6 +415,10 @@ var placing := false
 var hint := ""
 # De 0 a 1 mientras se mantiene pulsado el ratón sobre un depósito; -1 si no.
 var mine_progress := -1.0
+# true mientras el taladro está sacando de verdad (hay rayo y sonido), y el
+# punto del depósito al que apunta.
+var mine_beam := false
+var mine_point := Vector3.ZERO
 var tool_mode := "recoger"
 # Construcciones colocadas: [{"kind", "x", "y", "z", "rot"}], para el guardado.
 var machines: Array = []
