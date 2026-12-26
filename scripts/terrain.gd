@@ -949,6 +949,10 @@ func _reap() -> void:
 			i += 1
 
 
+func _exit_tree() -> void:
+	_wait_jobs()
+
+
 ## Espera a que acaben todos los trabajos en marcha (antes de tocar lo que leen).
 func _wait_jobs() -> void:
 	for id in _tasks:

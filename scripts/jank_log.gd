@@ -27,12 +27,21 @@ var _frames := 0
 var _previous_steps := []
 var _previous_marks := []
 var _file: FileAccess
+var _frame_start := 0
+var _in_process := 0.0
+var _physics_start := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Lo último de cada fotograma, cuando el terreno ya ha hecho su trabajo.
 	process_priority = 1000
+	# Un nodo que corre el primero de cada fotograma: así se sabe cuánto pasa desde
+	# que empieza el proceso hasta que acaba el último nodo (en_proceso), y cuánto
+	# queda fuera (mensajes diferidos, liberaciones, física, dibujo).
+	var probe := Probe.new()
+	probe.jank = self
+	add_child(probe)
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var mode := FileAccess.READ_WRITE if FileAccess.file_exists(PATH) else FileAccess.WRITE
 	_file = FileAccess.open(PATH, mode)
@@ -55,6 +64,17 @@ static func _take_marks() -> Dictionary:
 	var marks := _marks
 	_marks = {}
 	return marks
+
+
+class Probe extends Node:
+	var jank
+
+	func _ready() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		process_priority = -1000000
+
+	func _process(_delta: float) -> void:
+		jank._frame_start = Time.get_ticks_usec()
 
 
 func worst_recent_ms() -> float:
@@ -80,10 +100,12 @@ func _process(_delta: float) -> void:
 	_ring.append([second, last_ms])
 	while not _ring.is_empty() and second - float(_ring[0][0]) > WINDOW_S:
 		_ring.pop_front()
+	_in_process = (now - _frame_start) / 1000.0 if _frame_start > 0 else 0.0
 	var land = world.get("land") if world != null else null
 	var steps: Array = land.take_steps() if land != null else []
 	var marks := _take_marks()
 	var current := []
+	current.append("nodos de este fotograma %.1f ms" % _in_process)
 	for label in marks:
 		if marks[label] >= MARK_MIN_MS:
 			current.append("%s %.1f ms" % [label, marks[label]])
