@@ -210,6 +210,11 @@ func _process(delta: float) -> void:
 	# Y cuanto más hondo en las galerías, más oscuro.
 	_cave_deep = move_toward(_cave_deep, clampf(land.cave_depth(player.global_position) / 14.0, 0.0, 1.0), delta * 0.5)
 	environment.ambient_light_energy *= lerpf(1.0, 0.15, _cave_dark) * lerpf(1.0, 0.5, _cave_deep)
+	# Dentro de las galerías, si queda alguna rendija en el techo de terreno, que se vea roca oscura y no el cielo.
+	var in_net := _cave_deep > 0.0
+	if in_net != (environment.background_mode == Environment.BG_COLOR):
+		environment.background_mode = Environment.BG_COLOR if in_net else Environment.BG_SKY
+		environment.background_color = Color(0.03, 0.025, 0.022)
 	land.material.set_shader_parameter("tint", ground_colors.sample(t))
 	sun.light_energy = lerpf(0.6, 1.2, t) * daylight * (1.0 - rain * 0.6) * lerpf(1.0, 0.15, _cave_dark)
 	sun.light_color = Color.WHITE.lerp(Color(1.0, 0.7, 0.45), _dusk())
