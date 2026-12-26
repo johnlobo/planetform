@@ -222,6 +222,7 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	ambient.light_color = pal["light"]
 	ambient.light_energy = pal["light_energy"]
 	ambient.omni_range = r * 1.8
+	ambient.light_cull_mask = 1 # solo el vestíbulo: sin sombras alumbraría las galerías de debajo a través de la roca
 	ambient.position = Vector3(0, h * 0.5, 0)
 	root.add_child(ambient)
 	# En todas las cuevas hay una caja al fondo.

@@ -25,6 +25,10 @@ const GRID := 2.5 # separación de los vértices del terreno (Terrain.STEP)
 const CELL := 1.25
 const CLIP := 0.0 # el suelo del vestíbulo: lo de arriba es del vestíbulo
 const BIG := 1000.0
+const NET_GLOW := 0.0 # parte de las caras que brillan en las galerías: con linterna se veían como luces sueltas a través de las paredes
+const LIP_RAMP_SLOPE := 0.6 # lo que baja por metro la rampa del borde del pozo (31°)
+const LIP_HEADROOM := 2.1 # lo que tiene que bajar el suelo bajo el techo de terreno para poder ir de pie
+const LIP_RAMP_HALF := 3.6 # medio ancho de la rampa (cabe en la bajada, que es más ancha)
 
 const PROFILE := {
 	"lava": {"w": 3.0, "h": 5.0, "round": true, "noise": 0.07, "weights": {"recto": 4, "curva": 4, "rampa": 3, "cruce": 1, "sala": 1}, "target": [7, 10]},
@@ -379,9 +383,62 @@ static func generate(site: Dictionary, id: int, world_seed: int, height: Callabl
 	noise.seed = rng.seed & 0x7fffffff
 	noise.frequency = 0.28
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	return {"segs": segs, "halls": halls, "pieces": pieces, "round": prof["round"], "noise_amp": prof["noise"], "noise": noise,
+	var net := {"segs": segs, "halls": halls, "pieces": pieces, "round": prof["round"], "noise_amp": prof["noise"], "noise": noise,
 		"aabb": AABB(lo, hi - lo), "depth": -lowest, "final": st["final"], "kind": kind,
 		"pit": {"from": start, "dir": dir, "len": PIT_LEN, "theta": _exit_angle(basis, start + dir * PIT_LEN)}}
+	var lip_open := _lip(net, pos, start, dir)
+	var lip := lip_open.x
+	net["pit"]["lip"] = lip
+	# Rampa de dos tramos: hasta que vuelve el terreno (el techo) baja lo justo para que
+	# quepa de pie debajo; luego baja LIP_RAMP_SLOPE por metro hasta juntarse con el suelo.
+	var first: PackedFloat32Array = segs[0]
+	var fall := -first[6] / first[5]
+	var roof := lip + lip_open.y
+	var join := roof
+	if lip_open.y > 0.0 and LIP_RAMP_SLOPE > fall:
+		join = roof + (fall * roof - LIP_HEADROOM) / (LIP_RAMP_SLOPE - fall)
+	net["pit"]["roof"] = roof
+	net["pit"]["join"] = join if join > roof else 0.0
+	return net
+
+
+## Distancia, desde el principio del pozo, a la que empiezan los cuadros de
+## terreno que se quitan. Hasta ahí queda terreno a la altura del suelo, y el
+## suelo de la bajada ya está más abajo: ahí hay un escalón que impide volver a
+## subir, así que "field" le pone una rampa sólida que empieza en el borde.
+static func _lip(net: Dictionary, pos: Vector3, start: Vector2, dir: Vector2) -> Vector2:
+	var off := Vector2(fposmod(-pos.x, GRID), fposmod(-pos.z, GRID))
+	var side := Vector2(-dir.y, dir.x)
+	var x_axis := absf(dir.x) > 0.5
+	var coord := start.x if x_axis else start.y
+	var line := off.x if x_axis else off.y # las líneas del terreno, en la coordenada del eje
+	for k in 12:
+		# Distancia al inicio hasta una línea de la cuadrícula del terreno, hacia delante.
+		var a := fposmod(line - coord, GRID) if dir.x + dir.y > 0.0 else fposmod(coord - line, GRID)
+		a += k * GRID
+		var ok := true
+		for lat: float in [-GRID, 0.0]:
+			var c0: Vector2 = start + dir * a + side * lat
+			var c1: Vector2 = c0 + dir * GRID + side * GRID
+			var lo := c0.min(c1)
+			var hi := c0.max(c1)
+			if not pit_cell(net, lo.x, lo.y, hi.x, hi.y):
+				ok = false
+		if ok:
+			# Cuántas columnas seguidas se quitan (2,5 m cada una): luego vuelve el terreno, de techo.
+			var cols := 1
+			for m in range(1, 6):
+				var more := true
+				for lat: float in [-GRID, 0.0]:
+					var c0: Vector2 = start + dir * (a + m * GRID) + side * lat
+					var c1: Vector2 = c0 + dir * GRID + side * GRID
+					if not pit_cell(net, minf(c0.x, c1.x), minf(c0.y, c1.y), maxf(c0.x, c1.x), maxf(c0.y, c1.y)):
+						more = false
+				if not more:
+					break
+				cols += 1
+			return Vector2(a, cols * GRID)
+	return Vector2(PIT_LEN, 0.0)
 
 
 # ------------------------------------------------------------------- campo
@@ -786,7 +843,7 @@ static func _emit(st: Dictionary, a: Vector3, b: Vector3, c: Vector3, toward: Ve
 	# Un poco más oscuro el techo y más claro el suelo, para leer la forma.
 	shade *= 1.0 + normal.y * 0.08
 	var color := Color(base.r * shade, base.g * shade, base.b * shade)
-	var glow: bool = pal["glow_chance"] > 0.0 and rng.randf() < pal["glow_chance"] * 0.25 and absf(normal.y) < 0.6
+	var glow: bool = pal["glow_chance"] > 0.0 and rng.randf() < pal["glow_chance"] * NET_GLOW and absf(normal.y) < 0.6
 	if glow:
 		color = pal["glow"]
 	var tris: PackedVector3Array = st["glow_tris"] if glow else st["tris"]
@@ -857,14 +914,83 @@ static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
 	collision.shape = shape
 	body.add_child(collision)
 	root.add_child(body)
+	_add_lip_ramp(net, pal, root)
 	# Una luz sin sombras por sala y caverna, del color de la clase y solo para la capa 2.
 	for hall: PackedFloat32Array in net["halls"]:
 		var light := OmniLight3D.new()
 		light.light_color = pal["light"]
 		light.light_energy = pal["light_energy"] * (1.2 if hall[3] > 9.0 else 0.8)
-		light.omni_range = hall[3] * 2.2
+		light.omni_range = hall[3] * 1.5 # sin sombras, así que no debe llegar a las galerías de al lado a través de la roca
 		light.light_cull_mask = 2
 		light.shadow_enabled = false
 		light.position = Vector3(hall[0], hall[1] + hall[4] * 0.5, hall[2])
 		root.add_child(light)
 	return root
+
+
+## Rampa entre el borde del terreno que queda junto al pozo y el suelo de la
+## bajada. Los cuadros del terreno que no caen enteros sobre el pozo se quedan
+## a la altura del suelo del vestíbulo, y el suelo de la bajada ya está más
+## abajo: sin rampa hay un escalón de ~2 m que impide volver a subir. La malla de
+## la red (celdas de 1,25 m) no puede dibujar una cuña tan fina, así que va
+## aparte: dos prismas con su colisión. El primero baja hasta LIP_HEADROOM bajo
+## el borde donde vuelve el terreno (techo); el segundo sigue por debajo del
+## techo, LIP_RAMP_SLOPE por metro, hasta juntarse con el suelo.
+static func _add_lip_ramp(net: Dictionary, pal: Dictionary, root: Node3D) -> void:
+	var pit: Dictionary = net["pit"]
+	var join: float = pit["join"]
+	if join <= 0.0:
+		return
+	var from: Vector2 = pit["from"]
+	var dir: Vector2 = pit["dir"]
+	var side := Vector2(-dir.y, dir.x)
+	var lip: float = pit["lip"]
+	var roof: float = pit["roof"]
+	var y_join := -LIP_HEADROOM - LIP_RAMP_SLOPE * (join - roof)
+	# (distancia, altura): la superficie de la rampa.
+	var top := [Vector2(lip, 0.0), Vector2(roof, -LIP_HEADROOM), Vector2(join, y_join)]
+	var tris := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var base: Color = (pal["base"] as Color).lightened(0.4)
+	var body := StaticBody3D.new()
+	for k in 2:
+		var p0: Vector2 = top[k]
+		var p1: Vector2 = top[k + 1]
+		var depth := minf(p0.y, p1.y) - 1.5
+		var section := [p0, p1, Vector2(p1.x, depth), Vector2(p0.x, depth)]
+		var points := PackedVector3Array()
+		for lateral: float in [-LIP_RAMP_HALF, LIP_RAMP_HALF]:
+			for sec: Vector2 in section:
+				var q := from + dir * sec.x + side * lateral
+				points.append(Vector3(q.x, sec.y, q.y))
+		var shape := ConvexPolygonShape3D.new()
+		shape.points = points
+		var collision := CollisionShape3D.new()
+		collision.shape = shape
+		body.add_child(collision)
+		var slope := (p0.y - p1.y) / (p1.x - p0.x)
+		var normal := Vector3(slope * dir.x, 1.0, slope * dir.y).normalized()
+		for tri in [[points[0], points[1], points[5]], [points[0], points[5], points[4]]]:
+			for v: Vector3 in tri:
+				tris.append(v)
+				normals.append(normal)
+				colors.append(base)
+	root.add_child(body)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = tris
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = pal["rough"]
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.surface_set_material(0, material)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.layers = 2
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(instance)
