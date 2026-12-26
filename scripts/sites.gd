@@ -8,6 +8,7 @@ extends RefCounted
 
 const LootCrate := preload("res://scripts/loot_crate.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
+const Machine := preload("res://scripts/machine.gd")
 
 const CAVE_RADIUS := 11.0 # radio y alto de referencia: cada cueva elige los suyos (cave_dims)
 const CAVE_HEIGHT := 7.0
@@ -49,6 +50,32 @@ static func cave_dims(x: float, z: float, world_seed: int) -> Dictionary:
 	var h := rng.randf_range(CAVE_MIN_HEIGHT, CAVE_MAX_HEIGHT)
 	var elong := rng.randf_range(1.0, CAVE_MAX_ELONG)
 	return {"r": r, "h": h, "elong": elong}
+
+
+# Mallas de la decoración (models/cueva_<clase>_<tipo>_<a|b>.glb) con la paleta
+# compartida; con color de vértice para que cada pieza varíe de tono.
+static var _model_meshes := {}
+
+
+## Malla del modelo de decoración, o null si no existe (entonces se usa la forma por código).
+static func _model_mesh(model: String) -> Mesh:
+	if not Machine.use_models or not ResourceLoader.exists("res://models/%s.glb" % model):
+		return null
+	if _model_meshes.has(model):
+		return _model_meshes[model]
+	var scene: Node3D = (load("res://models/%s.glb" % model) as PackedScene).instantiate()
+	var found := scene.find_children("*", "MeshInstance3D", true, false)
+	var mesh: ArrayMesh = null
+	if not found.is_empty():
+		mesh = ((found[0] as MeshInstance3D).mesh as ArrayMesh).duplicate()
+		for s in mesh.get_surface_count():
+			var source := mesh.surface_get_material(s)
+			var material: StandardMaterial3D = Machine._palette_material(source.resource_name if source else "mate").duplicate()
+			material.vertex_color_use_as_albedo = true
+			mesh.surface_set_material(s, material)
+	scene.free()
+	_model_meshes[model] = mesh
+	return mesh
 
 
 ## Colores y brillo por clase de cueva: lava (basalto negro con grietas que
@@ -180,7 +207,7 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	taken.append(Vector2(crate_at.x, crate_at.z))
 	_crate(world, root, id, crate_at, pos, basis)
 	_decorate(root, pal, String(site.get("kind", "falda")), r, h, elong, taken, rng)
-	_frame_rocks(world, root, boulder, pos, basis, r, rng)
+	_frame_rocks(world, root, boulder, pos, basis, r, String(site.get("kind", "falda")), rng)
 	return root
 
 
@@ -198,9 +225,21 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 	var cone_mat := StandardMaterial3D.new()
 	cone_mat.vertex_color_use_as_albedo = true
 	cone_mat.roughness = pal["rough"]
+	# Con modelos (fase 4) hay dos variantes de formación; sin ellos, el cono de antes.
+	var models: Array[Mesh] = []
+	for variant in ["a", "b"]:
+		var model := _model_mesh("cueva_%s_formacion_%s" % [kind, variant])
+		if model != null:
+			models.append(model)
+	var buckets := maxi(models.size(), 1)
+	var transform_lists: Array = []
+	var color_lists: Array = []
+	for i in buckets:
+		var tl: Array[Transform3D] = []
+		var cl: Array[Color] = []
+		transform_lists.append(tl)
+		color_lists.append(cl)
 	var count := rng.randi_range(12, 25)
-	var transforms: Array[Transform3D] = []
-	var colors: Array[Color] = []
 	var body := StaticBody3D.new()
 	root.add_child(body)
 	for n in count:
@@ -224,9 +263,12 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 		var tone := rng.randf_range(0.85, 1.15)
 		var color: Color = pal["rock"]
 		color = Color(color.r * tone, color.g * tone, color.b * tone)
+		var bucket := rng.randi() % buckets
+		if not models.is_empty():
+			color = Color(tone, tone, tone) # el color ya viene de la paleta del modelo
 		if up:
 			length = minf(length, ceiling * 0.5)
-			transforms.append(Transform3D(Basis.from_scale(Vector3(width, length, width)), Vector3(x, length * 0.5 - 0.1, z)))
+			transform_lists[bucket].append(Transform3D(Basis.from_scale(Vector3(width, length, width)), Vector3(x, length * 0.5 - 0.1, z)))
 			var shape := CylinderShape3D.new()
 			shape.radius = width * 0.35
 			shape.height = length
@@ -239,9 +281,13 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 			if length < 0.6:
 				continue
 			var flip := Basis(Vector3.RIGHT, PI) * Basis.from_scale(Vector3(width, length, width))
-			transforms.append(Transform3D(flip, Vector3(x, ceiling - length * 0.5, z)))
-		colors.append(color)
-	_multimesh(root, cone, cone_mat, transforms, colors)
+			transform_lists[bucket].append(Transform3D(flip, Vector3(x, ceiling - length * 0.5, z)))
+		color_lists[bucket].append(color)
+	for i in buckets:
+		if models.is_empty():
+			_multimesh(root, cone, cone_mat, transform_lists[i], color_lists[i])
+		else:
+			_multimesh(root, models[i], null, transform_lists[i], color_lists[i])
 	# Racimos de cristales que brillan solos (sin luces nuevas).
 	var crystal := CylinderMesh.new()
 	crystal.height = 1.0
@@ -257,6 +303,17 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 	glow_mat.emission_energy_multiplier = 1.8
 	var ct: Array[Transform3D] = []
 	var cc: Array[Color] = []
+	# Con modelos, cada racimo es una sola pieza (dos variantes); sin ellos, cristales sueltos.
+	var crystal_models: Array[Mesh] = []
+	for variant in ["a", "b"]:
+		var model := _model_mesh("cueva_%s_cristal_%s" % [kind, variant])
+		if model != null:
+			crystal_models.append(model)
+	var crystal_buckets: Array = []
+	for i in crystal_models.size():
+		var tl: Array[Transform3D] = []
+		var cl: Array[Color] = []
+		crystal_buckets.append([tl, cl])
 	var clusters := rng.randi_range(2, 3) if kind == "lava" else rng.randi_range(4, 6)
 	for n in clusters:
 		var theta := rng.randf_range(0.0, TAU)
@@ -271,6 +328,14 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 				near = true
 		if near:
 			continue
+		if not crystal_models.is_empty():
+			var pick := rng.randi() % crystal_models.size()
+			var size := rng.randf_range(0.9, 1.6)
+			var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU)) * Basis.from_scale(Vector3(size, size, size))
+			crystal_buckets[pick][0].append(Transform3D(yaw, Vector3(x, -0.05, z)))
+			var shade := rng.randf_range(0.8, 1.0)
+			crystal_buckets[pick][1].append(Color(shade, shade, shade))
+			continue
 		for k in rng.randi_range(3, 5):
 			var clen := rng.randf_range(0.6, 1.5)
 			var tilt := Basis(Vector3.UP, rng.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(0.0, 0.5))
@@ -279,7 +344,10 @@ static func _decorate(root: Node3D, pal: Dictionary, kind: String, r: float, h: 
 			var tone := rng.randf_range(0.75, 1.0)
 			var base: Color = pal["crystal"]
 			cc.append(Color(base.r * tone, base.g * tone, base.b * tone))
-	_multimesh(root, crystal, glow_mat, ct, cc)
+	if crystal_models.is_empty():
+		_multimesh(root, crystal, glow_mat, ct, cc)
+	for i in crystal_models.size():
+		_multimesh(root, crystal_models[i], null, crystal_buckets[i][0], crystal_buckets[i][1])
 
 
 static func _multimesh(root: Node3D, mesh: Mesh, material: Material, transforms: Array[Transform3D], colors: Array[Color]) -> void:
@@ -300,7 +368,7 @@ static func _multimesh(root: Node3D, mesh: Mesh, material: Material, transforms:
 
 
 ## Rocas grandes a los lados de la boca, a modo de marco.
-static func _frame_rocks(world: Node3D, root: Node3D, boulder: Mesh, pos: Vector3, basis: Basis, r: float, rng: RandomNumberGenerator) -> void:
+static func _frame_rocks(world: Node3D, root: Node3D, boulder: Mesh, pos: Vector3, basis: Basis, r: float, kind: String, rng: RandomNumberGenerator) -> void:
 	var rock := StandardMaterial3D.new()
 	rock.vertex_color_use_as_albedo = true
 	rock.roughness = 1.0
@@ -312,8 +380,12 @@ static func _frame_rocks(world: Node3D, root: Node3D, boulder: Mesh, pos: Vector
 		var size := rng.randf_range(1.6, 2.8)
 		local.y = world.surface_height(global.x, global.z) - pos.y - 0.4 * size
 		var instance := MeshInstance3D.new()
-		instance.mesh = boulder
-		instance.material_override = rock
+		var model := _model_mesh("cueva_%s_roca_%s" % [kind, "ab"[rng.randi() % 2]])
+		if model != null:
+			instance.mesh = model
+		else:
+			instance.mesh = boulder
+			instance.material_override = rock
 		instance.position = local
 		instance.scale = Vector3(rng.randf_range(1.0, 1.4), rng.randf_range(0.7, 1.0), rng.randf_range(0.9, 1.3)) * size
 		instance.rotation.y = rng.randf_range(0.0, TAU)

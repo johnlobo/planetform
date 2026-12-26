@@ -34,6 +34,10 @@ EXTRA["nave_ala_a"] = ("nave_ala", "a")
 EXTRA["nave_ala_b"] = ("nave_ala", "b")
 EXTRA["nave_mesa_a"] = ("nave_mesa", "a")
 EXTRA["nave_mesa_b"] = ("nave_mesa", "b")
+for _clase in ("lava", "hielo", "falda"):
+    for _tipo in ("formacion", "cristal", "roca"):
+        for _v in ("a", "b"):
+            EXTRA["cueva_%s_%s_%s" % (_clase, _tipo, _v)] = ("cueva", "%s_%s_%s" % (_clase, _tipo, _v))
 for _resto in ("chatarra", "deposito", "ala", "cabina", "motor", "casco"):
     EXTRA["resto_" + _resto] = ("resto_" + _resto, "a")
     EXTRA["resto_%s_b" % _resto] = ("resto_" + _resto, "b")
