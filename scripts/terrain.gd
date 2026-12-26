@@ -604,8 +604,7 @@ func _show(key: Vector2i, d: float) -> void:
 	if chunk["far"] != null:
 		chunk["far"].visible = not near
 	if chunk["detail"] != null:
-		var early: bool = Game.debug_sites_early and not chunk["site"].is_empty() and open
-		chunk["detail"].visible = (near or early) and chunk["stage"] >= LOAD_STEPS
+		chunk["detail"].visible = near and chunk["stage"] >= LOAD_STEPS
 
 
 ## Cierra un bloque abierto y vuelve a dibujarlo entero. false si algún trozo
@@ -636,9 +635,7 @@ func _collapse_body(block: Dictionary, key: Vector2i) -> bool:
 			chunk["stage"] = 0
 			_drop_work(chunk)
 			if chunk["far"] != null:
-				var free_t := Time.get_ticks_usec()
-				chunk["far"].free()
-				JankLog.add("liberar malla lejana", free_t)
+				chunk["far"].queue_free()
 				chunk["far"] = null
 	return true
 
@@ -853,8 +850,6 @@ func _load_step(key: Vector2i, block := false) -> bool:
 	chunk["stage"] += 1
 	chunk["load_ms"] += (Time.get_ticks_usec() - t) / 1000.0
 	if chunk["stage"] >= LOAD_STEPS:
-		if Game.debug_no_lights:
-			_strip_lights(chunk["detail"])
 		loaded_chunks += 1
 		last_chunk_ms = chunk["load_ms"]
 		_show(key, _rect_distance(center, CHUNK / 2.0, _last_pos))
@@ -886,7 +881,7 @@ func _start_jobs(chunk: Dictionary, block: bool) -> bool:
 	var res := {}
 	work["job"] = _spawn(_job_chunk.bind(res, chunk["center"]), res, block)
 	var site: Dictionary = chunk["site"]
-	if not site.is_empty() and String(site["type"]) == "cueva" and site.has("net") and not Game.debug_no_net:
+	if not site.is_empty() and String(site["type"]) == "cueva" and site.has("net"):
 		var pos: Vector3 = site["pos"]
 		var net_res := {}
 		var pal := Sites.palette(String(site["kind"]))
@@ -978,15 +973,6 @@ func _job_net(res: Dictionary, net: Dictionary, pal: Dictionary, seed_value: int
 	while not CaveKit.step(state, 1000000):
 		pass
 	res["state"] = state
-
-
-## Solo para medir: quita todas las luces de un nodo y sus hijos.
-func _strip_lights(node: Node) -> void:
-	for child in node.get_children():
-		if child is Light3D:
-			child.free()
-		else:
-			_strip_lights(child)
 
 
 func _is_start(center: Vector3) -> bool:
@@ -1262,7 +1248,7 @@ func _carve(x: float, z: float, h: float, lay: Layout = null) -> float:
 ## resto de sitios se hace entero en el 0.
 func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int, block := false) -> bool:
 	var site: Dictionary = chunk["site"]
-	if site.is_empty() or Game.debug_no_sites:
+	if site.is_empty():
 		return true
 	var kind := String(site["type"])
 	var big: bool = kind == "nave" and site.get("big", false)
@@ -1316,7 +1302,7 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 ## la malla a trozos y, cuando está, la pone en el trozo. Con "finish" no se
 ## deja para luego. false si hay que esperar a un trabajo de fondo.
 func _build_cave_net(chunk: Dictionary, detail: Node3D, site: Dictionary, work: Dictionary, finish: bool, block: bool) -> bool:
-	if not site.has("net") or work.get("net_done", false) or Game.debug_no_net:
+	if not site.has("net") or work.get("net_done", false):
 		return true
 	var pos: Vector3 = site["pos"]
 	if work.has("net_threaded"):
@@ -1442,13 +1428,9 @@ func _unload_body(key: Vector2i) -> void:
 	if chunk["stage"] >= LOAD_STEPS:
 		loaded_chunks -= 1
 	if chunk["detail"] != null:
-		var free_t := Time.get_ticks_usec()
-		chunk["detail"].free()
-		JankLog.add("liberar trozo (%d,%d)" % [key.x, key.y], free_t)
+		chunk["detail"].queue_free()
 	if chunk["shape"] != null:
-		var shape_t := Time.get_ticks_usec()
-		chunk["shape"].free()
-		JankLog.add("liberar colisión", shape_t)
+		chunk["shape"].queue_free()
 	chunk["detail"] = null
 	chunk["shape"] = null
 	chunk["trees"] = null

@@ -129,10 +129,6 @@ func _ready() -> void:
 	# Para comparar con el sistema anterior: --no-threads apaga la carga en segundo plano.
 	if "--no-threads" in OS.get_cmdline_user_args():
 		Game.threaded_loading = false
-	Game.debug_no_sites = "--no-sites" in OS.get_cmdline_user_args()
-	Game.debug_no_net = "--no-net" in OS.get_cmdline_user_args()
-	Game.debug_no_lights = "--no-lights" in OS.get_cmdline_user_args()
-	Game.debug_sites_early = "--sites-early" in OS.get_cmdline_user_args()
 	if touring:
 		Game.no_save = true
 		Game.skip_title = true

@@ -444,14 +444,6 @@ var shadow_quality := 0 if OS.has_feature("web") else 1
 ## cargar un trozo no frene el juego. Se puede apagar si da problemas; en el
 ## navegador no hay hilos.
 var threaded_loading := not OS.has_feature("web")
-## Solo para medir (opciones --no-sites y --no-net del recorrido): sin cuevas,
-## naves ni cráteres, o sin las galerías de las cuevas.
-var debug_no_sites := false
-var debug_no_net := false
-## Solo para medir (--no-lights): quita las luces de cuevas y naves al crearlas.
-var debug_no_lights := false
-## Solo para medir (--sites-early): el trozo de un sitio se ve en cuanto está listo.
-var debug_sites_early := false
 var _skip_next_load := false
 # true tras empezar una nueva partida, para no volver a la pantalla de título.
 var skip_title := false
