@@ -32,6 +32,9 @@ var _hologram: Node3D
 var _beam: MeshInstance3D
 var _beam_material := StandardMaterial3D.new()
 var _beam_timer := 0.0
+var _spark: MeshInstance3D # chispa donde el rayo toca el depósito
+var _was_beaming := false
+var _active := 0.0 # segundos que le quedan a la animación del holograma tras usarla
 var _spin := 0.0 # velocidad de giro del taladro, se frena sola
 var _bob := 0.0
 var _kick := 0.0 # retroceso al usarla, de 1 a 0
@@ -60,20 +63,32 @@ func _process(delta: float) -> void:
 	if _switch == null or not _switch.is_running():
 		var sway := Vector3(cos(_bob * 0.5) * BOB_AMOUNT, absf(sin(_bob)) * BOB_AMOUNT, 0.0)
 		position = REST + sway + Vector3(0, 0, _kick * 0.05)
-		if Game.mine_progress >= 0.0:
+		if Game.mine_beam:
 			# Minando, la mano tiembla un poco.
 			position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * 0.0015
 	if _bit_level != Game.drill_level:
 		_bit_level = Game.drill_level
 		_bit_material.albedo_color = Game.drill()["color"]
-	if Game.mine_progress >= 0.0:
-		_spin = maxf(_spin, 30.0) # y el taladro gira deprisa
-	_spin = move_toward(_spin, 4.0, delta * 30.0)
+	# Solo se anima mientras actúa: el taladro gira al recoger y el holograma
+	# al construir; parada no se mueve nada.
+	if Game.mine_beam:
+		_spin = maxf(_spin, 30.0) # el taladro gira deprisa
+	_spin = move_toward(_spin, 0.0, delta * 30.0)
 	_drill.rotate_z(_spin * delta)
-	_hologram.rotate_y(delta * 1.5)
-	_hologram.position.y = 0.02 + sin(Time.get_ticks_msec() * 0.003) * 0.006
-	if _beam_timer > 0.0:
-		_beam_timer -= delta
+	_active = maxf(_active - delta, 0.0)
+	if Game.placing or _active > 0.0:
+		_hologram.rotate_y(delta * 1.5)
+		_hologram.position.y = 0.02 + sin(Time.get_ticks_msec() * 0.003) * 0.006
+	if Game.mine_beam:
+		_mining_beam()
+		_was_beaming = true
+	else:
+		_spark.visible = false
+		if _was_beaming: # acaba el rayo continuo
+			_was_beaming = false
+			_beam.visible = false
+		if _beam_timer > 0.0:
+			_beam_timer -= delta
 		_beam.visible = _beam_timer > 0.0
 		_beam_material.albedo_color.a = clampf(_beam_timer / BEAM_TIME, 0.0, 1.0)
 
@@ -81,18 +96,44 @@ func _process(delta: float) -> void:
 ## Golpe de retroceso y rayo hasta point (en coordenadas globales).
 func use(point: Vector3) -> void:
 	_kick = 1.0
+	_active = 0.8
 	if Game.tool_mode == "recoger":
 		_spin = 40.0
+	if _aim_beam(point, 0.004):
+		_beam_timer = BEAM_TIME
+		_beam.visible = true
+
+
+## Coloca el rayo entre la punta de la herramienta y point; false si está
+## demasiado cerca para dibujarlo.
+func _aim_beam(point: Vector3, radius: float) -> bool:
 	var from := _tip.global_position
 	var length := from.distance_to(point)
 	if length < 0.05:
-		return
+		return false
 	var mesh := _beam.mesh as CylinderMesh
 	mesh.height = length
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
 	_beam.global_transform = Transform3D(Basis.looking_at(point - from), (from + point) / 2.0) \
 			* Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO)
-	_beam_timer = BEAM_TIME
+	return true
+
+
+## Rayo continuo mientras el taladro saca de un depósito: más grueso y con
+## destellos, y acaba cuando se recoge del todo.
+func _mining_beam() -> void:
+	var flicker := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.05)
+	_beam_timer = 0.0
+	if not _aim_beam(Game.mine_point, 0.006 + 0.003 * flicker):
+		_beam.visible = false
+		_spark.visible = false
+		return
+	_beam_material.albedo_color.a = 0.6 + 0.4 * flicker
 	_beam.visible = true
+	_spark.global_position = Game.mine_point
+	_spark.scale = Vector3.ONE * (0.7 + 0.6 * flicker)
+	_spark.visible = true
 
 
 func _on_tool_changed(mode: String) -> void:
@@ -222,6 +263,18 @@ func _heads_by(with_model: bool, metal: Material) -> void:
 	_beam.top_level = true
 	_beam.visible = false
 	add_child(_beam)
+	_spark = MeshInstance3D.new()
+	var spark_mesh := SphereMesh.new()
+	spark_mesh.radius = 0.04
+	spark_mesh.height = 0.08
+	spark_mesh.radial_segments = 6
+	spark_mesh.rings = 3
+	_spark.mesh = spark_mesh
+	_spark.material_override = _beam_material
+	_spark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spark.top_level = true
+	_spark.visible = false
+	add_child(_spark)
 
 
 ## La mano no debe ensombrecer el mundo que se ve detrás.

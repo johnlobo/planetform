@@ -84,7 +84,6 @@ var map_marks: Control
 var map_info: RichTextLabel
 var _map_texture: ImageTexture
 var crosshair: Label
-var mine_bar: ProgressBar
 var mode_labels := {}
 var icons: Icons
 # Panel abierto ahora (el menú o la taquilla), o null.
@@ -109,24 +108,6 @@ func _ready() -> void:
 
 	crosshair = _label(Control.PRESET_CENTER, Vector2(-4, -12))
 	crosshair.text = "+"
-
-	# Barra de minar, justo debajo de la mira.
-	mine_bar = ProgressBar.new()
-	mine_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	mine_bar.offset_left = -40
-	mine_bar.offset_right = 40
-	mine_bar.offset_top = 14
-	mine_bar.offset_bottom = 22
-	mine_bar.max_value = 1.0
-	mine_bar.show_percentage = false
-	mine_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = MODE_COLORS["recoger"]
-	mine_bar.add_theme_stylebox_override("fill", fill)
-	var back := StyleBoxFlat.new()
-	back.bg_color = Color(0, 0, 0, 0.5)
-	mine_bar.add_theme_stylebox_override("background", back)
-	add_child(mine_bar)
 
 	hint_label = _label(Control.PRESET_CENTER, Vector2(-160, 28))
 	hint_label.custom_minimum_size.x = 320
@@ -295,8 +276,6 @@ func _process(delta: float) -> void:
 	jetpack_bar.visible = Game.has_jetpack
 	jetpack_bar.value = Game.jetpack_fuel
 	hint_label.text = "" if Game.ui_open else Game.hint
-	mine_bar.visible = Game.mine_progress >= 0.0 and not Game.ui_open
-	mine_bar.value = maxf(Game.mine_progress, 0.0)
 	if _open_panel == menu_panel and _menu_mode == "fabricate":
 		_update_fabrication_bar(delta)
 	if _open_panel == locker_panel and not is_instance_valid(_locker):

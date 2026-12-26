@@ -218,6 +218,10 @@ func _update_mining(delta: float) -> void:
 	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Game.ui_open or Game.placing \
 			or Game.tool_mode != "recoger" or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_mining = false
+	# Un depósito ya recogido sigue unos instantes bajo el rayo: no cuenta.
+	if target is Node3D and not target.visible:
+		target = null
+	Game.mine_beam = false
 	if not _mining or target == null or not target.has_method("harvest"):
 		_mine_target = null
 		_full_warned = false
@@ -242,10 +246,13 @@ func _update_mining(delta: float) -> void:
 		return
 	_full_warned = false
 	var drill := Game.drill()
+	Game.mine_beam = true
+	Game.mine_point = ray.get_collision_point()
 	Game.mine_progress += delta / float(drill["time"])
 	if Game.mine_progress < 1.0:
 		return
 	Game.mine_progress = 0.0
+	Game.mine_beam = false # el rayo acaba con el depósito recogido
 	# Lo que no cabe se queda en el depósito.
 	var amount: int = target.harvest(float(drill["yield"]), Game.room_for(target.resource_type))
 	if amount > 0:
