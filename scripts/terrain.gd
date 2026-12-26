@@ -635,7 +635,9 @@ func _collapse_body(block: Dictionary, key: Vector2i) -> bool:
 			chunk["stage"] = 0
 			_drop_work(chunk)
 			if chunk["far"] != null:
-				chunk["far"].queue_free()
+				var free_t := Time.get_ticks_usec()
+				chunk["far"].free()
+				JankLog.add("liberar malla lejana", free_t)
 				chunk["far"] = null
 	return true
 
@@ -1424,9 +1426,13 @@ func _unload_body(key: Vector2i) -> void:
 	if chunk["stage"] >= LOAD_STEPS:
 		loaded_chunks -= 1
 	if chunk["detail"] != null:
-		chunk["detail"].queue_free()
+		var free_t := Time.get_ticks_usec()
+		chunk["detail"].free()
+		JankLog.add("liberar trozo (%d,%d)" % [key.x, key.y], free_t)
 	if chunk["shape"] != null:
-		chunk["shape"].queue_free()
+		var shape_t := Time.get_ticks_usec()
+		chunk["shape"].free()
+		JankLog.add("liberar colisión", shape_t)
 	chunk["detail"] = null
 	chunk["shape"] = null
 	chunk["trees"] = null
