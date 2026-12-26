@@ -7,6 +7,7 @@ extends RefCounted
 ## rampa (Terrain._carve).
 
 const LootCrate := preload("res://scripts/loot_crate.gd")
+const CaveKit := preload("res://scripts/cave_kit.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
 const Machine := preload("res://scripts/machine.gd")
 
@@ -230,7 +231,139 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	_crate(world, root, id, crate_at, pos, basis)
 	_decorate(root, pal, String(site.get("kind", "falda")), r, h, elong, taken, rng)
 	_frame_rocks(world, root, boulder, pos, basis, r, String(site.get("kind", "falda")), rng)
+	if not net.is_empty():
+		net_contents(world, root, net, id, float(site["rot"]), pal, String(site.get("kind", "falda")))
 	return root
+
+
+## Vetas, cuarzo, caja, iridio y decoración de las galerías y salas. Todo va en
+## la capa de luz 2 (solo lo alumbran las luces de las salas, no el sol) y con
+## un generador propio, para no tocar lo del vestíbulo ni los sitios del mapa.
+static func net_contents(world: Node3D, root: Node3D, net: Dictionary, id: String, rot: float, pal: Dictionary, kind: String) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([id, "red"])
+	# Sin girar: las coordenadas de la red son las del mundo, relativas al sitio.
+	var holder := Node3D.new()
+	holder.rotation.y = -rot
+	root.add_child(holder)
+	var pieces: Array = net["pieces"]
+	var has_child := {}
+	for pc: Dictionary in pieces:
+		has_child[pc["parent"]] = true
+	var crystals_t: Array[Transform3D] = []
+	var crystals_c: Array[Color] = []
+	var forms_t: Array[Transform3D] = []
+	var forms_c: Array[Color] = []
+	var gallery := 0
+	for pc: Dictionary in pieces:
+		var pkind := String(pc["kind"])
+		var from: Vector2 = pc["from"]
+		if pkind == "caverna" or pkind == "sala":
+			var hl: PackedFloat32Array = pc["hall"]
+			if hl.is_empty():
+				continue
+			var center := Vector2(hl[0], hl[2])
+			if pkind == "sala":
+				for n in rng.randi_range(1, 2):
+					var a := rng.randf_range(0.0, TAU)
+					_net_deposit(world, holder, net, "cuarzo", center + Vector2.from_angle(a) * hl[3] * 0.55, hl[1], rng)
+			else:
+				var a := rng.randf_range(0.0, TAU)
+				var crate := LootCrate.new()
+				crate.id = id + "_1"
+				crate.visual_layers = 2
+				var spot := _net_spot(net, center + Vector2.from_angle(a) * hl[3] * 0.5, hl[1], 0.0)
+				if spot.y != INF:
+					crate.position = spot
+					crate.rotation.y = a + PI
+					holder.add_child(crate)
+				var iri := _net_deposit(world, holder, net, "iridio", center - Vector2.from_angle(a) * hl[3] * 0.5, hl[1], rng)
+				if iri != null:
+					iri.scale *= 1.5
+					var light := OmniLight3D.new()
+					light.light_color = Color(0.6, 0.35, 1.0)
+					light.light_energy = 1.2
+					light.omni_range = 6.0
+					light.light_cull_mask = 2
+					light.shadow_enabled = false
+					light.position = Vector3(0, 1.2, 0)
+					iri.add_child(light)
+			# Estalactitas y cristales en las salas.
+			for n in 5:
+				var a := rng.randf_range(0.0, TAU)
+				var d := rng.randf_range(0.3, 0.8)
+				var q := center + Vector2.from_angle(a) * hl[3] * d
+				var length := rng.randf_range(1.2, 2.6)
+				var ceiling: float = hl[1] + hl[4] * sqrt(maxf(1.0 - d * d, 0.0)) * 0.8
+				var width := rng.randf_range(0.5, 1.0)
+				forms_t.append(Transform3D(Basis(Vector3.RIGHT, PI) * Basis.from_scale(Vector3(width, length, width)), Vector3(q.x, ceiling - length * 0.5, q.y)))
+				var tone := rng.randf_range(0.85, 1.15)
+				forms_c.append(Color(tone, tone, tone))
+			continue
+		var ex: Array = pc["exits"][0]
+		var end: Vector2 = ex[0]
+		var dir: Vector2 = ex[1]
+		var at := from.lerp(end, 0.5) if pkind != "curva" else end - dir * 2.0
+		var along := (end - from).normalized() if pkind != "curva" else dir
+		var side := Vector2(-along.y, along.x)
+		var y := lerpf(float(pc["y"]), float(ex[2]), 0.5)
+		var leaf := not has_child.has(pc["id"])
+		if int(pc["id"]) > 0:
+			gallery += 1
+			var wall := 1.0 if gallery % 2 == 0 else -1.0
+			if leaf:
+				# Fondo de rama: titanio o cuarzo.
+				_net_deposit(world, holder, net, "cuarzo" if rng.randf() < 0.5 else "titanio", end - dir * 1.5, float(ex[2]), rng)
+			elif gallery % 2 == 1:
+				_net_deposit(world, holder, net, "titanio", at + side * wall * 1.7, y, rng)
+		# Un racimo de cristales de vez en cuando, pegado a la pared.
+		if rng.randf() < 0.45:
+			var q := at - along * 2.0 - side * 2.0
+			var spot := _net_spot(net, q, y, 0.0)
+			if spot.y != INF:
+				crystals_t.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)) * Basis.from_scale(Vector3.ONE * rng.randf_range(0.9, 1.5)), spot + Vector3(0, -0.05, 0)))
+				var shade := rng.randf_range(0.8, 1.0)
+				crystals_c.append(Color(shade, shade, shade))
+	var form_model := _model_mesh("cueva_%s_formacion_a" % kind)
+	var crystal_model := _model_mesh("cueva_%s_cristal_a" % kind)
+	if form_model != null:
+		_net_multimesh(holder, form_model, forms_t, forms_c)
+	if crystal_model != null:
+		_net_multimesh(holder, crystal_model, crystals_t, crystals_c)
+
+
+## Punto del suelo bajo p (x, z) que tenga aire encima, o y = INF si no hay.
+static func _net_spot(net: Dictionary, p: Vector2, y: float, margin: float) -> Vector3:
+	var fy := CaveKit.floor_y(net, p.x, p.y, y + 1.5)
+	if fy == INF:
+		return Vector3(p.x, INF, p.y)
+	return Vector3(p.x, fy + margin, p.y)
+
+
+## Un depósito en el suelo de la red; null si ahí no cabe.
+static func _net_deposit(world: Node3D, holder: Node3D, net: Dictionary, type: String, p: Vector2, y: float, rng: RandomNumberGenerator) -> Node3D:
+	var spot := _net_spot(net, p, y, 0.0)
+	if spot.y == INF:
+		return null
+	var node: Node3D = world.make_resource(type)
+	node.position = spot
+	node.rotation.y = rng.randf_range(0.0, TAU)
+	for child in node.find_children("*", "VisualInstance3D", true, false):
+		(child as VisualInstance3D).layers = 2
+	holder.add_child(node)
+	return node
+
+
+static func _net_multimesh(holder: Node3D, mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color]) -> void:
+	if transforms.is_empty():
+		return
+	var before := holder.get_child_count()
+	_multimesh(holder, mesh, null, transforms, colors)
+	for i in range(before, holder.get_child_count()):
+		var instance := holder.get_child(i) as GeometryInstance3D
+		if instance != null:
+			instance.layers = 2
+			instance.visibility_range_end = 90.0
 
 
 ## Distancia (en el suelo) del punto local del vestíbulo al pozo de la bajada.

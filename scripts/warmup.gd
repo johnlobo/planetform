@@ -3,6 +3,7 @@ extends Node
 ## construcción, módulo y luz. Así los shaders se compilan ahora y no con un
 ## tirón la primera vez que el jugador los ve (en el navegador son segundos).
 
+const CaveKit := preload("res://scripts/cave_kit.gd")
 const Machine := preload("res://scripts/machine.gd")
 const Module := preload("res://scripts/module.gd")
 const Sites := preload("res://scripts/sites.gd")
@@ -117,8 +118,19 @@ static func _add_sites(world: Node3D, holder: Node3D, origin: Transform3D) -> vo
 		var at := origin * Vector3((n - 1) * 36.0, 0.0, -75.0)
 		var site := {"pos": Vector3(at.x, world.surface_height(at.x, at.z), at.z), "rot": 0.0, "kind": kinds[n],
 			"r": 11.0, "h": 6.0, "elong": 1.3}
+		# Con su red de galerías, para que también se precalienten sus materiales y luces.
+		var height := func(x: float, z: float) -> float: return world.surface_height(x, z)
+		var net := CaveKit.generate(site, n, 1, height, [])
+		if not net.is_empty():
+			site["net"] = net
 		holder.add_child(Sites.cave(world, site, Vector3.ZERO, "warmup_cave", boulder, rng))
 		await tree.process_frame
+		if not net.is_empty():
+			var state := CaveKit.begin(net, Sites.palette(kinds[n]), 1)
+			while not CaveKit.step(state, 6000):
+				await tree.process_frame
+			holder.add_child(CaveKit.finish(state, site["pos"]))
+			await tree.process_frame
 	for rank in 6:
 		var at := origin * Vector3((rank % 3 - 1) * 18.0, 0.0, -38.0 - (rank / 3) * 22.0)
 		var pos := Vector3(at.x, world.surface_height(at.x, at.z), at.z)
