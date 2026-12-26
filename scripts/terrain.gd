@@ -244,6 +244,12 @@ var _last_pos := Vector3.ZERO
 var _avoid := {}
 # Sitios recónditos por trozo (Vector2i), para excavar el terreno.
 var _sites := {}
+# Lo que más tardó cada clase de paso de preparación (ms, con un decaimiento
+# lento): _pump lo usa para no empezar un paso que no cabe en el presupuesto.
+var _step_cost := {}
+# Pasos hechos desde la última vez que se pidieron, para el registro de tirones
+# (scripts/jank_log.gd): [etiqueta, trozo, ms].
+var _step_log := []
 
 
 func _init() -> void:
@@ -585,14 +591,20 @@ func _collapse(block: Dictionary, key: Vector2i) -> bool:
 	return true
 
 
-## Hace trabajo de la cola sin pasar de budget_ms milisegundos (un paso
-## empezado siempre se acaba). Con INF vacía la cola entera.
+## Hace trabajo de la cola sin pasar de budget_ms milisegundos. Antes de cada
+## paso se mira cuánto suele tardar (_step_cost): si no cabe en lo que queda del
+## presupuesto se deja para el siguiente fotograma. Siempre se hace al menos uno
+## por llamada, para que la cola avance. Con INF vacía la cola entera.
 func _pump(budget_ms: float) -> void:
 	var start := Time.get_ticks_usec()
+	var done := false
 	while not _queue.is_empty():
-		if (Time.get_ticks_usec() - start) / 1000.0 > budget_ms:
-			return
+		var spent := (Time.get_ticks_usec() - start) / 1000.0
 		var task: Array = _queue[0]
+		var label := _task_label(task)
+		if spent > budget_ms or (done and spent + float(_step_cost.get(label, 0.0)) > budget_ms):
+			return
+		var t := Time.get_ticks_usec()
 		if task[0] == "expand":
 			_expand_step(task[1])
 			if _blocks[task[1]]["ready"]:
@@ -601,6 +613,33 @@ func _pump(budget_ms: float) -> void:
 			_load_step(task[1])
 			if _chunks[task[1]]["stage"] >= LOAD_STEPS:
 				_queue.pop_front()
+		var ms := (Time.get_ticks_usec() - t) / 1000.0
+		_step_cost[label] = maxf(ms, float(_step_cost.get(label, 0.0)) * 0.9)
+		if _step_log.size() < 256: # sin registro de tirones no se vacía
+			_step_log.append([label, task[1], ms])
+		done = true
+
+
+## Clase de un paso de la cola, para saber cuánto suele tardar: "expand", o el
+## paso de preparación del trozo (los de sitio y galerías dependen del sitio).
+func _task_label(task: Array) -> String:
+	if task[0] == "expand":
+		return "expand"
+	var chunk: Dictionary = _chunks[task[1]]
+	var stage := int(chunk["stage"])
+	if stage < 10:
+		return "paso %d" % stage
+	var site: Dictionary = chunk["site"]
+	if site.is_empty():
+		return "paso %d" % (10 if stage == 10 else 11)
+	return "paso %s %d" % [String(site["type"]) + ("_big" if site.get("big", false) else ""), mini(stage, 13)]
+
+
+## Pasos de preparación hechos desde la última llamada ([etiqueta, trozo, ms]).
+func take_steps() -> Array:
+	var steps := _step_log
+	_step_log = []
+	return steps
 
 
 ## Hace la malla lejana de un trozo del bloque que falte; con todas hechas el
@@ -1002,6 +1041,10 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 	if part >= 1 and kind != "cueva" and kind != "nave":
 		return
 	if part >= 2 and not big and kind != "cueva":
+		return
+	# La nave principal acaba en el paso 2; los pasos de galerías (3 en adelante)
+	# no son suyos y ya no tiene el estado de la preparación.
+	if part >= 3 and kind == "nave":
 		return
 	if kind == "cueva" and part >= 2:
 		_build_cave_net(chunk, detail, site, work, part >= LOAD_STEPS - 10 - 1)

@@ -26,7 +26,7 @@ El proyecto usa el renderizador **Compatibility** para que la misma versión fun
 | L | Encender y apagar la linterna |
 | W S / A D (en el róver) | Acelerar y frenar o marcha atrás / girar; Espacio es el freno |
 | I | Abrir y cerrar el inventario: la mochila por casillas, usar botellas y comida, tirar objetos y ver el equipo |
-| F3 | Contador de rendimiento: FPS, ms por fotograma, llamadas de dibujo, trozos cargados y lo que costó el último |
+| F3 | Contador de rendimiento: FPS, ms por fotograma, llamadas de dibujo, trozos cargados, lo que costó el último y el peor fotograma de los últimos 10 s (los de más de 33 ms se apuntan en `user://tirones.txt`) |
 | Esc | Cerrar el menú, el almacén, la taquilla o la colocación que tengas abierta; si no hay nada abierto, pausa (y suelta el ratón) |
 | R / rueda del ratón | Girar lo que estás colocando |
 | Clic derecho o Esc | Cancelar la colocación |
@@ -209,3 +209,7 @@ scripts/icons.gd       Iconos del menú, dibujados en el juego
 ```
 
 El mundo se genera desde código para que el prototipo sea fácil de leer y modificar sin el editor.
+
+## Medir tirones
+
+`godot --path <carpeta> -- --tour [--tour-passes=3] [--tour-speed=12]` empieza una partida nueva (no toca la guardada), recorre cápsula, cuevas, nave principal y volcán a velocidad de róver las veces que se pida, y al final escribe y muestra un resumen (`user://tour_resumen.txt`). Un parón que sale en el mismo sitio en todas las pasadas es del juego; uno que sale solo en una probablemente es de otro programa. Con `--headless --fixed-fps 60` va sin dibujar y sin esperar.
