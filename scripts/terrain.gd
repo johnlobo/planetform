@@ -13,6 +13,7 @@ const Sites := preload("res://scripts/sites.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
 const ShipKit := preload("res://scripts/ship_kit.gd")
 const Layout := preload("res://scripts/world_layout.gd")
+const CaveKit := preload("res://scripts/cave_kit.gd")
 
 const WORLD_SIZE := 2000.0
 const CHUNK := 100.0
@@ -30,8 +31,11 @@ const BUILD_BUDGET_MS := 6.0 # tiempo por fotograma para preparar trozos
 const BLOCK := 4
 const EXPAND_RANGE := 200.0
 const COLLAPSE_RANGE := 260.0
-# Pasos en que se prepara un trozo (ver _load_step).
-const LOAD_STEPS := 13
+# Pasos en que se prepara un trozo (ver _load_step). Los últimos son solo de las
+# galerías de las cuevas (CaveKit), que son lo más caro de un trozo.
+const CAVE_NET_STEPS := 18
+const CAVE_STEP_US := 6000 # lo que se dedica en cada paso a la malla de las galerías
+const LOAD_STEPS := 13 + CAVE_NET_STEPS
 const HEIGHT := 6.0
 const START_AREA := 160.0
 # Montañas: empiezan a MOUNTAIN_START metros del centro y crecen hasta MOUNTAIN_FULL.
@@ -284,6 +288,7 @@ func build(around: Vector3) -> void:
 	var count := int(WORLD_SIZE / CHUNK)
 	# Primero los sitios recónditos: cambian la altura del terreno.
 	_assign_sites()
+	_assign_nets()
 	for i in count:
 		for j in count:
 			var key := Vector2i(i, j)
@@ -704,7 +709,11 @@ func _load_step(key: Vector2i) -> void:
 			_build_site(chunk, chunk["detail"], key, work, 1)
 		12:
 			_build_site(chunk, chunk["detail"], key, work, 2)
-			work.clear()
+		_:
+			# Galerías de la cueva, a trozos; en el último paso se acaban sí o sí.
+			_build_site(chunk, chunk["detail"], key, work, int(chunk["stage"]) - 10)
+			if chunk["stage"] >= LOAD_STEPS - 1:
+				work.clear()
 	chunk["stage"] += 1
 	chunk["load_ms"] += (Time.get_ticks_usec() - t) / 1000.0
 	if chunk["stage"] >= LOAD_STEPS:
@@ -731,6 +740,23 @@ func _assign_sites() -> void:
 			continue
 		_sites[_chunk_key(site["pos"].x, site["pos"].z)] = site
 	_keep_wrecks()
+
+
+## Las galerías de cada cueva, calculadas con el mapa ya excavado por los
+## sitios (pero sin lo que haya cavado el jugador, para que salgan siempre
+## igual). Se guardan en site["net"].
+func _assign_nets() -> void:
+	var claimed := []
+	var height := func(x: float, z: float) -> float: return _carve(x, z, _noise_height(x, z))
+	var id := 0
+	for key in _sites:
+		var site: Dictionary = _sites[key]
+		if site["type"] != "cueva":
+			continue
+		var net := CaveKit.generate(site, id, world_seed, height, claimed)
+		id += 1
+		if not net.is_empty():
+			site["net"] = net
 
 
 ## Los 12 objetivos de resto se generan y colocan siempre igual (si se
@@ -975,7 +1001,10 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 	var big: bool = kind == "nave" and site.get("big", false)
 	if part >= 1 and kind != "cueva" and kind != "nave":
 		return
-	if part == 2 and not big:
+	if part >= 2 and not big and kind != "cueva":
+		return
+	if kind == "cueva" and part >= 2:
+		_build_cave_net(chunk, detail, site, work, part >= LOAD_STEPS - 10 - 1)
 		return
 	var id := "%s_%d_%d" % [kind, key.x, key.y]
 	if part == 0:
@@ -1010,6 +1039,22 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 	detail.add_child(node)
 
 
+## Un paso de las galerías de la cueva del trozo: saca la malla a trozos y,
+## cuando está, la pone en el trozo. Con "finish" no se deja para luego.
+func _build_cave_net(chunk: Dictionary, detail: Node3D, site: Dictionary, work: Dictionary, finish: bool) -> void:
+	if not site.has("net") or work.get("net_done", false):
+		return
+	if not work.has("net_state"):
+		var pos: Vector3 = site["pos"]
+		work["net_state"] = CaveKit.begin(site["net"], Sites.palette(String(site["kind"])), hash([roundi(pos.x), roundi(pos.z), "malla"]))
+	var state: Dictionary = work["net_state"]
+	if not CaveKit.step(state, 1000000 if finish else CAVE_STEP_US):
+		return
+	detail.add_child(CaveKit.finish(state, site["pos"] - chunk["center"]))
+	work.erase("net_state")
+	work["net_done"] = true
+
+
 ## Prepara ya los trozos que se ven desde pos, sin repartirlo en fotogramas.
 func load_around(pos: Vector3) -> void:
 	_update(pos, INF)
@@ -1026,8 +1071,32 @@ func ship_at(pos: Vector3) -> bool:
 	return ShipKit.inside(Basis(Vector3.UP, -float(site["rot"])) * (pos - site["pos"]))
 
 
-## true si el punto está dentro de una cueva.
+## true si el punto está dentro de una cueva: el vestíbulo o sus galerías, que
+## pueden asomar a los trozos de al lado.
 func cave_at(pos: Vector3) -> bool:
+	if _in_vestibule(pos):
+		return true
+	var here := _chunk_key(pos.x, pos.z)
+	for di in range(-1, 2):
+		for dj in range(-1, 2):
+			var site: Dictionary = _sites.get(here + Vector2i(di, dj), {})
+			if site.has("net") and CaveKit.inside(site["net"], pos - (site["pos"] as Vector3)):
+				return true
+	return false
+
+
+## Profundidad bajo el vestíbulo (m) del punto si está en las galerías, 0 si no.
+func cave_depth(pos: Vector3) -> float:
+	var here := _chunk_key(pos.x, pos.z)
+	for di in range(-1, 2):
+		for dj in range(-1, 2):
+			var site: Dictionary = _sites.get(here + Vector2i(di, dj), {})
+			if site.has("net") and CaveKit.inside(site["net"], pos - (site["pos"] as Vector3)):
+				return maxf(0.0, (site["pos"] as Vector3).y - pos.y)
+	return 0.0
+
+
+func _in_vestibule(pos: Vector3) -> bool:
 	var key := _chunk_key(pos.x, pos.z)
 	if not _chunks.has(key):
 		return false
@@ -1113,8 +1182,18 @@ func _mesh_start(center: Vector3, step: float, size: float) -> Dictionary:
 	uvs.resize(verts.size())
 	var uvs2 := PackedVector2Array()
 	uvs2.resize(verts.size())
+	# El pozo de una cueva deja sin suelo los cuadros que caen entero sobre su rampa.
+	var pit := {}
+	if step == STEP and size == CHUNK:
+		var site: Dictionary = _sites.get(_chunk_key(center.x, center.z), {})
+		if site.has("net"):
+			var net: Dictionary = site["net"]
+			var from: Vector2 = net["pit"]["from"]
+			var to: Vector2 = from + (net["pit"]["dir"] as Vector2) * float(net["pit"]["len"])
+			var area := Rect2(from, Vector2.ZERO).expand(to).grow(5.0)
+			pit = {"net": net, "origin": Vector2((site["pos"] as Vector3).x, (site["pos"] as Vector3).z), "area": area}
 	return {"center": center, "step": step, "size": size, "cells": cells, "heights": heights, "weights": weights,
-		"verts": verts, "normals": normals, "colors": colors, "uvs": uvs, "uvs2": uvs2, "n": 0, "row": 0, "hrow": 0}
+		"verts": verts, "normals": normals, "colors": colors, "uvs": uvs, "uvs2": uvs2, "n": 0, "row": 0, "hrow": 0, "pit": pit}
 
 
 ## Calcula las alturas y los pesos de bioma de las filas de vértices que faltan
@@ -1157,10 +1236,15 @@ func _mesh_rows(st: Dictionary, until: int) -> void:
 	var offset := Vector3(center.x, 0.0, center.z)
 	var width := cells + 1
 	var n: int = st["n"]
+	var pit: Dictionary = st["pit"]
 	for i in range(st["row"], until):
 		for j in cells:
 			var lx := -half + i * step
 			var lz := -half + j * step
+			if not pit.is_empty():
+				var rel := Vector2(center.x + lx, center.z + lz) - (pit["origin"] as Vector2)
+				if (pit["area"] as Rect2).has_point(rel) and CaveKit.pit_cell(pit["net"], rel.x, rel.y, rel.x + step, rel.y + step):
+					continue
 			var ia := i * width + j
 			var ib := ia + width
 			var a := Vector3(lx, heights[ia], lz)
@@ -1186,7 +1270,7 @@ func _mesh_finish(st: Dictionary) -> Array:
 	var uvs: PackedVector2Array = st["uvs"]
 	var uvs2: PackedVector2Array = st["uvs2"]
 	var n: int = st["n"]
-	var faces := verts.slice(0, cells * cells * 6)
+	var faces := verts.slice(0, n)
 	# Faldón: una tira vertical bajo cada borde que tapa el hueco con el trozo
 	# vecino cuando este tiene otro nivel de detalle.
 	for side in 4:
@@ -1220,6 +1304,12 @@ func _mesh_finish(st: Dictionary) -> Array:
 				uvs[n] = Vector2(1.0, 0.0)
 				uvs2[n] = Vector2(0.0, MATERIAL_ROCK)
 				n += 1
+	if n < verts.size():
+		verts.resize(n)
+		normals.resize(n)
+		colors.resize(n)
+		uvs.resize(n)
+		uvs2.resize(n)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
