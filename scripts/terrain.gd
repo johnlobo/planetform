@@ -8,6 +8,7 @@ extends Node3D
 ## La zona del principio (START_AREA) es igual que el mapa original de 160 m:
 ## las montañas empiezan más lejos para que las bases guardadas no cambien.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const ResourceNode := preload("res://scripts/resource_node.gd")
 const Sites := preload("res://scripts/sites.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
@@ -371,6 +372,12 @@ func _chunk_key(x: float, z: float) -> Vector2i:
 
 ## Rehace las mallas y la colisión de un trozo sin tocar lo que tiene encima.
 func _rebuild_ground(key: Vector2i) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_rebuild_ground_body(key)
+	JankLog.add("terreno.rebuild_ground", jank_t)
+
+
+func _rebuild_ground_body(key: Vector2i) -> void:
 	var chunk: Dictionary = _chunks[key]
 	var center: Vector3 = chunk["center"]
 	if chunk["far"] != null:
@@ -406,6 +413,12 @@ static func _block_key(key: Vector2i) -> Vector2i:
 
 
 func _rebuild_block(block: Dictionary) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_rebuild_block_body(block)
+	JankLog.add("terreno.rebuild_block", jank_t)
+
+
+func _rebuild_block_body(block: Dictionary) -> void:
 	block["mesh"].mesh = _chunk_mesh(block["center"], FAR_STEP, BLOCK * CHUNK)[0]
 	block["dirty"] = false
 
@@ -508,6 +521,12 @@ func _base_height(x: float, z: float) -> float:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("terreno._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	if world == null or world.player == null:
 		return
 	var pos: Vector3 = world.player.global_position
@@ -526,6 +545,12 @@ func _update(pos: Vector3, budget_ms: float) -> void:
 
 
 func _scan(pos: Vector3) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_scan_body(pos)
+	JankLog.add("terreno.scan", jank_t)
+
+
+func _scan_body(pos: Vector3) -> void:
 	var work := []
 	for key in _blocks:
 		var block: Dictionary = _blocks[key]
@@ -568,6 +593,13 @@ func _show(key: Vector2i, d: float) -> void:
 ## Cierra un bloque abierto y vuelve a dibujarlo entero. false si algún trozo
 ## suyo sigue con la malla detallada.
 func _collapse(block: Dictionary, key: Vector2i) -> bool:
+	var jank_t := Time.get_ticks_usec()
+	var result := _collapse_body(block, key)
+	JankLog.add("terreno.collapse", jank_t)
+	return result
+
+
+func _collapse_body(block: Dictionary, key: Vector2i) -> bool:
 	for i in BLOCK:
 		for j in BLOCK:
 			var chunk_key := key * BLOCK + Vector2i(i, j)
@@ -1175,6 +1207,12 @@ func _in_site(x: float, z: float) -> bool:
 
 
 func _unload(key: Vector2i) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_unload_body(key)
+	JankLog.add("terreno.unload", jank_t)
+
+
+func _unload_body(key: Vector2i) -> void:
 	var chunk: Dictionary = _chunks[key]
 	for node in chunk["ice"]:
 		world.remove_ice(node)

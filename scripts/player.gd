@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## con sus tres modos (recoger, construir y desmontar), los propulsores y la
 ## conducción del róver.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const Tool := preload("res://scripts/tool.gd")
 const Machine := preload("res://scripts/machine.gd")
 const Rover := preload("res://scripts/rover.gd")
@@ -146,6 +147,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_physics_body(delta)
+	JankLog.add("jugador._physics", jank_t)
+
+
+func _physics_body(delta: float) -> void:
 	_flashlight.visible = Game.flashlight_on and Game.has_flashlight
 	if rover:
 		_ride()

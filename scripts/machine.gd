@@ -3,6 +3,7 @@ extends StaticBody3D
 ## taquilla, musgo, bomba de agua, pantallas, punto de recarga, estación de
 ## drones, colector de lluvia, árbol, criadero de insectos...).
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const Drone := preload("res://scripts/drone.gd")
 const MeshMerge := preload("res://scripts/mesh_merge.gd")
 const DRONE_COUNT := 2
@@ -1405,6 +1406,12 @@ func make_ghost(material: Material) -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("máquinas._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	if _spinner:
 		_spinner.rotate_z(delta * 2.0)
 	if _rotor and Game.energy_ratio() > 0.0:
