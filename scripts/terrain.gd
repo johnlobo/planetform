@@ -883,7 +883,7 @@ func _start_jobs(chunk: Dictionary, block: bool) -> bool:
 	var res := {}
 	work["job"] = _spawn(_job_chunk.bind(res, chunk["center"]), res, block)
 	var site: Dictionary = chunk["site"]
-	if not site.is_empty() and String(site["type"]) == "cueva" and site.has("net"):
+	if not site.is_empty() and String(site["type"]) == "cueva" and site.has("net") and not Game.debug_no_net:
 		var pos: Vector3 = site["pos"]
 		var net_res := {}
 		var pal := Sites.palette(String(site["kind"]))
@@ -1250,7 +1250,7 @@ func _carve(x: float, z: float, h: float, lay: Layout = null) -> float:
 ## resto de sitios se hace entero en el 0.
 func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int, block := false) -> bool:
 	var site: Dictionary = chunk["site"]
-	if site.is_empty():
+	if site.is_empty() or Game.debug_no_sites:
 		return true
 	var kind := String(site["type"])
 	var big: bool = kind == "nave" and site.get("big", false)
@@ -1304,7 +1304,7 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 ## la malla a trozos y, cuando está, la pone en el trozo. Con "finish" no se
 ## deja para luego. false si hay que esperar a un trabajo de fondo.
 func _build_cave_net(chunk: Dictionary, detail: Node3D, site: Dictionary, work: Dictionary, finish: bool, block: bool) -> bool:
-	if not site.has("net") or work.get("net_done", false):
+	if not site.has("net") or work.get("net_done", false) or Game.debug_no_net:
 		return true
 	var pos: Vector3 = site["pos"]
 	if work.has("net_threaded"):
