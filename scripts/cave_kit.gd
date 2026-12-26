@@ -977,6 +977,27 @@ static func _add_lip_ramp(net: Dictionary, pal: Dictionary, root: Node3D) -> voi
 				normals.append(normal)
 				colors.append(base)
 	root.add_child(body)
+	# Cortinas bajo el borde del terreno que queda a los lados del pozo: el terreno es una
+	# superficie sin grosor y, a ras, por debajo del borde se colaba el fondo en una línea de píxeles.
+	var curtain_depth := 1.6
+	for lateral: float in [-GRID, GRID]:
+		var q0 := from + dir * (lip - 0.2) + side * lateral
+		var q1 := from + dir * (roof + 1.2) + side * lateral
+		var corners := [Vector3(q0.x, 0.02, q0.y), Vector3(q1.x, 0.02, q1.y), Vector3(q1.x, -curtain_depth, q1.y), Vector3(q0.x, -curtain_depth, q0.y)]
+		for tri in [[corners[0], corners[1], corners[2]], [corners[0], corners[2], corners[3]]]:
+			for v: Vector3 in tri:
+				tris.append(v)
+				normals.append(Vector3(side.x, 0.0, side.y) * -signf(lateral))
+				colors.append(base.darkened(0.3))
+	# Y otra en el borde donde vuelve el terreno (el techo), de lado a lado.
+	var e0 := from + dir * roof + side * -GRID
+	var e1 := from + dir * roof + side * GRID
+	var end_corners := [Vector3(e0.x, 0.02, e0.y), Vector3(e1.x, 0.02, e1.y), Vector3(e1.x, -curtain_depth, e1.y), Vector3(e0.x, -curtain_depth, e0.y)]
+	for tri in [[end_corners[0], end_corners[1], end_corners[2]], [end_corners[0], end_corners[2], end_corners[3]]]:
+		for v: Vector3 in tri:
+			tris.append(v)
+			normals.append(Vector3(-dir.x, 0.0, -dir.y))
+			colors.append(base.darkened(0.3))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = tris
