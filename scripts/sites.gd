@@ -80,6 +80,10 @@ static func _model_mesh(model: String) -> Mesh:
 
 ## Colores y brillo por clase de cueva: lava (basalto negro con grietas que
 ## brillan), hielo (azulado) y falda (roca rojiza con bandas).
+static func palette(kind: String) -> Dictionary:
+	return _palette(kind)
+
+
 static func _palette(kind: String) -> Dictionary:
 	match kind:
 		"lava":
@@ -128,8 +132,10 @@ static func cave_shell(world: Node3D, site: Dictionary, center: Vector3, id: Str
 	outer_pal["base"] = (pal["base"] as Color).lerp(Color(0.4, 0.38, 0.37), 0.5 if kind_is_ice else 0.0)
 	# La sala es una bóveda con otra por fuera, ROCK metros más grande, para
 	# que la piedra tenga grosor. Se entra por un túnel de roca maciza.
-	_dome(st, faces, r, h, elong, rng, pal)
-	_dome(st, faces, r + ROCK, h + ROCK, elong, rng, outer_pal)
+	# Con galerías, la bajada pasa por debajo del fondo: ahí no hay roca enterrada.
+	var gap: bool = site.has("net")
+	_dome(st, faces, r, h, elong, rng, pal, gap)
+	_dome(st, faces, r + ROCK, h + ROCK, elong, rng, outer_pal, gap)
 	_tunnel(world, st, faces, pos, basis, rng, no_glow, outer_pal, r, h)
 	var material := StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo = true
@@ -177,18 +183,32 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	var pal: Dictionary = state["pal"]
 
 	# Titanio en las paredes y cristales de cuarzo al fondo, que dan algo de luz.
+	# Con galerías, el pozo de la bajada ocupa el fondo: lo de ahí se aparta.
+	var net: Dictionary = site.get("net", {})
 	var taken := []
 	var veins := rng.randi_range(3, 4)
 	for n in veins:
 		var theta := lerpf(1.0, TAU - 1.0, (n + 0.5) / veins) + rng.randf_range(-0.2, 0.2)
 		var local := Vector3(sin(theta), 0, cos(theta) * (elong if cos(theta) < 0.0 else 1.0)) * r * 0.7
+		local = _off_pit(net, basis, local, r)
 		taken.append(Vector2(local.x, local.z))
 		_deposit(world, root, "titanio", local, pos, basis, rng)
 	for n in 2:
 		var theta := PI + (n - 0.5) * 0.7
 		var local := Vector3(sin(theta), 0, cos(theta) * elong) * r * 0.62
+		local = _off_pit(net, basis, local, r)
 		taken.append(Vector2(local.x, local.z))
 		_deposit(world, root, "cuarzo", local, pos, basis, rng)
+	if not net.is_empty():
+		# Que las formaciones y los cristales no caigan sobre el pozo.
+		var from: Vector2 = net["pit"]["from"]
+		var dir: Vector2 = net["pit"]["dir"]
+		var side := Vector2(-dir.y, dir.x)
+		for k in range(0, int(net["pit"]["len"]) + 6, 2):
+			for off: float in [-2.4, 0.0, 2.4]:
+				var q: Vector2 = from + dir * k + side * off
+				var l := basis.inverse() * Vector3(q.x, 0, q.y)
+				taken.append(Vector2(l.x, l.z))
 	var glow := OmniLight3D.new()
 	glow.light_color = Color(0.95, 0.5, 0.9)
 	glow.light_energy = 0.8
@@ -204,11 +224,33 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	root.add_child(ambient)
 	# En todas las cuevas hay una caja al fondo.
 	var crate_at := Vector3(rng.randf_range(-2.0, 2.0), 0, -r * 0.3 * elong)
+	crate_at = _off_pit(net, basis, crate_at, r)
 	taken.append(Vector2(crate_at.x, crate_at.z))
 	_crate(world, root, id, crate_at, pos, basis)
 	_decorate(root, pal, String(site.get("kind", "falda")), r, h, elong, taken, rng)
 	_frame_rocks(world, root, boulder, pos, basis, r, String(site.get("kind", "falda")), rng)
 	return root
+
+
+## Distancia (en el suelo) del punto local del vestíbulo al pozo de la bajada.
+static func _pit_distance(net: Dictionary, basis: Basis, local: Vector3) -> float:
+	var w := basis * local
+	var from: Vector2 = net["pit"]["from"]
+	var dir: Vector2 = net["pit"]["dir"]
+	var t := clampf((Vector2(w.x, w.z) - from).dot(dir), 0.0, float(net["pit"]["len"]) + 4.0)
+	return Vector2(w.x, w.z).distance_to(from + dir * t)
+
+
+## El punto, o el más cercano que quede a más de 4 m del pozo, probando hacia los lados.
+static func _off_pit(net: Dictionary, basis: Basis, local: Vector3, r: float) -> Vector3:
+	if net.is_empty() or _pit_distance(net, basis, local) > 4.0:
+		return local
+	for k in range(1, 8):
+		for side in [1.0, -1.0]:
+			var q: Vector3 = local + Vector3(side * 1.5 * k, 0, 0)
+			if _pit_distance(net, basis, q) > 4.0 and Vector2(q.x, q.z).length() < r * 0.85:
+				return q
+	return local
 
 
 ## Estalactitas, estalagmitas y racimos de cristales, cada tipo en un solo
@@ -452,7 +494,7 @@ static func crater(world: Node3D, pos: Vector3, rot: float, center: Vector3, bou
 
 ## Bóveda de anillos desde algo por debajo del suelo hasta arriba, con los
 ## vértices movidos al azar para que parezca roca y la boca hacia +Z.
-static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, height: float, elong: float, rng: RandomNumberGenerator, pal: Dictionary) -> void:
+static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, height: float, elong: float, rng: RandomNumberGenerator, pal: Dictionary, back_gap := false) -> void:
 	var points := []
 	for i in CAVE_RINGS + 1:
 		var ring := []
@@ -473,7 +515,10 @@ static func _dome(st: SurfaceTool, faces: PackedVector3Array, radius: float, hei
 			if i < MOUTH_RINGS and minf(mid, TAU - mid) < MOUTH_ANGLE:
 				continue # la boca
 			var k := (j + 1) % CAVE_SEGMENTS
-			_quad(st, faces, points[i][j], points[i][k], points[i + 1][j], points[i + 1][k], rng, pal)
+			# El anillo de abajo del fondo queda enterrado donde pasa la bajada (el
+			# azar se gasta igual, para que lo demás no cambie de sitio).
+			var emit := not (back_gap and i == 0 and absf(mid - PI) < 0.75)
+			_quad(st, faces, points[i][j], points[i][k], points[i + 1][j], points[i + 1][k], rng, pal, emit)
 
 
 ## Túnel de la boca hasta fuera: pared de dentro, pared de fuera y las dos
@@ -512,7 +557,7 @@ static func _tunnel(world: Node3D, st: SurfaceTool, faces: PackedVector3Array, p
 			_quad(st, faces, inner[step][n], inner[step][n + 1], outer[step][n], outer[step][n + 1], rng, pal_out)
 
 
-static func _quad(st: SurfaceTool, faces: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, rng: RandomNumberGenerator, pal: Dictionary) -> void:
+static func _quad(st: SurfaceTool, faces: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, rng: RandomNumberGenerator, pal: Dictionary, emit := true) -> void:
 	var base: Color = pal["base"]
 	for tri in [[a, c, b], [b, c, d]]:
 		var normal: Vector3 = (tri[2] - tri[0]).cross(tri[1] - tri[0]).normalized()
@@ -523,7 +568,10 @@ static func _quad(st: SurfaceTool, faces: PackedVector3Array, a: Vector3, b: Vec
 			shade *= 1.12 if int(floorf(y / 1.1)) % 2 == 0 else 0.86
 		var color := Color(base.r * shade, base.g * shade, base.b * shade)
 		var target := st
-		if pal["glow_chance"] > 0.0 and rng.randf() < pal["glow_chance"]:
+		var glows: bool = pal["glow_chance"] > 0.0 and rng.randf() < pal["glow_chance"]
+		if not emit:
+			continue
+		if glows:
 			# Una grieta que brilla: va en la segunda superficie, con emisión.
 			target = pal["glow_st"]
 			pal["glow_count"] += 1

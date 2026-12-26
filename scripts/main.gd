@@ -71,6 +71,7 @@ var modules: Array[Module] = []
 var capsule: Capsule
 var _shelter_explained := false
 var _cave_dark := 0.0 # de 0 fuera a 1 dentro de una cueva
+var _cave_deep := 0.0 # de 0 en el vestíbulo a 1 a 14 m o más por debajo
 var _site_check := 0.0
 const SITE_VISIT_RANGE := 30.0 # metros a los que un sitio recóndito cuenta como visitado
 const ICE_FIELD_COLD := 1.5 # veces más frío de noche en el campo de hielo
@@ -206,7 +207,9 @@ func _process(delta: float) -> void:
 		_site_check = 0.5
 		_update_location()
 	_cave_dark = move_toward(_cave_dark, 1.0 if Game.in_cave else 0.0, delta * 2.0)
-	environment.ambient_light_energy *= lerpf(1.0, 0.15, _cave_dark)
+	# Y cuanto más hondo en las galerías, más oscuro.
+	_cave_deep = move_toward(_cave_deep, clampf(land.cave_depth(player.global_position) / 14.0, 0.0, 1.0), delta * 0.5)
+	environment.ambient_light_energy *= lerpf(1.0, 0.15, _cave_dark) * lerpf(1.0, 0.5, _cave_deep)
 	land.material.set_shader_parameter("tint", ground_colors.sample(t))
 	sun.light_energy = lerpf(0.6, 1.2, t) * daylight * (1.0 - rain * 0.6) * lerpf(1.0, 0.15, _cave_dark)
 	sun.light_color = Color.WHITE.lerp(Color(1.0, 0.7, 0.45), _dusk())
@@ -340,6 +343,8 @@ func _build_environment() -> void:
 	add_child(world_env)
 
 	sun = DirectionalLight3D.new()
+	# Solo alumbra la capa 1: las galerías de las cuevas están en la 2 y no les llega el sol.
+	sun.light_cull_mask = 1
 	sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
 	add_child(sun)
 	_apply_shadows()
@@ -347,6 +352,7 @@ func _build_environment() -> void:
 
 	moon = DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-60.0, -120.0, 0.0)
+	moon.light_cull_mask = 1
 	moon.light_color = Color(0.6, 0.7, 1.0)
 	moon.light_energy = 0.0
 	add_child(moon)
