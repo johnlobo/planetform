@@ -8,6 +8,7 @@ extends Node3D
 ## Encima del techo de un módulo se puede poner otro (una planta más) y, con
 ## una escalera, se sube por una trampilla al techo o a la planta de arriba.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const MeshMerge := preload("res://scripts/mesh_merge.gd")
 
 const SIZE := 4.0
@@ -192,6 +193,12 @@ static func has_power() -> bool:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("módulos._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	if not _lamps.is_empty():
 		var lit := has_power()
 		if lit != _lamps[0].visible:

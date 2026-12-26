@@ -23,6 +23,7 @@ signal unlocks_changed
 signal map_requested
 signal settings_changed
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const RESOURCE_NAMES := {
 	"hierro": "Hierro",
 	"silicio": "Silicio",
@@ -490,6 +491,12 @@ func _save_settings() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("Game._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	_autosave_timer += delta
 	if _autosave_timer >= AUTOSAVE_TIME:
 		_autosave_timer = 0.0

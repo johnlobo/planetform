@@ -198,6 +198,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("main._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	_update_shelter()
 	var t := Game.terraform_index() / 100.0
 	# 1 de día, 0 de noche, con una transición suave alrededor del horizonte.
@@ -265,6 +271,12 @@ func _process(delta: float) -> void:
 
 ## Anota el bioma en el que está el jugador y los sitios recónditos que ve cerca.
 func _update_location() -> void:
+	var jank_t := Time.get_ticks_usec()
+	_update_location_body()
+	JankLog.add("main.update_location", jank_t)
+
+
+func _update_location_body() -> void:
 	var pos := player.global_position
 	Game.biome = land.biome_at(pos.x, pos.z)
 	var warm: float = land.layout.volcano_warmth(pos.x, pos.z)

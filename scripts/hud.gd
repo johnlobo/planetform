@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Interfaz: estado del planeta, barras del jugador, modo de la herramienta,
 ## el menú de fabricar y construir, el inventario y el panel de la taquilla.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const Icons := preload("res://scripts/icons.gd")
 const Machine := preload("res://scripts/machine.gd")
 const Terrain := preload("res://scripts/terrain.gd")
@@ -263,6 +264,12 @@ func _show_intro() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("hud._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	oxygen_bar.max_value = Game.player_o2_max()
 	oxygen_bar.value = Game.player_oxygen
 	warmth_bar.value = Game.warmth
