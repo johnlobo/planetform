@@ -4,6 +4,8 @@ extends StaticBody3D
 
 ## Identificador para el guardado: dónde está, que no cambia entre partidas.
 var id := ""
+## Capa de luz de las piezas (2 bajo tierra: no las alumbra el sol).
+var visual_layers := 1
 var _lid: Node3D
 
 
@@ -61,5 +63,6 @@ func _box(parent: Node3D, size: Vector3, pos: Vector3, material: Material) -> vo
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
 	part.material_override = material
+	part.layers = visual_layers
 	part.position = pos
 	parent.add_child(part)

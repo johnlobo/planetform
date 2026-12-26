@@ -4,7 +4,7 @@ extends Node
 ## dos círculos alrededor de la cápsula (también musgo y árboles), cada uno con
 ## su nombre encima. La herramienta cambia con 1, 2 y 3. También coloca los seis
 ## restos de nave (dos filas, variantes "a" y "b") al norte de la cápsula; con N
-## vas a la nave principal (a la rampa de popa) y con B vuelves a la cápsula.
+## vas a la nave principal (a la rampa de popa) y con B vuelves a la cápsula. C visita la siguiente cueva con galerías y V baja a su caverna.
 ##
 ##   godot --path . res://scenes/revision.tscn
 
@@ -21,6 +21,7 @@ const WreckKit := preload("res://scripts/wreck_kit.gd")
 const WRECK_NAMES := ["chatarra", "deposito", "contenedores", "ala", "cabina", "motor y casco"]
 
 var _main: Node3D
+var _cave_index := -1
 
 
 func _ready() -> void:
@@ -49,9 +50,37 @@ func _unhandled_input(event: InputEvent) -> void:
 				var at: Vector3 = site["pos"] + Basis(Vector3.UP, float(site["rot"])) * Vector3(28.0, 0.0, 0.0)
 				player.teleport_to(Vector3(at.x, _main.surface_height(at.x, at.z) + 1.0, at.z))
 				return
+	elif event.keycode == KEY_C or event.keycode == KEY_V:
+		_visit_cave(player, event.keycode == KEY_V)
 	elif event.keycode == KEY_B:
 		var home: Vector3 = _main.capsule.global_position
 		player.teleport_to(Vector3(home.x, _main.surface_height(home.x, home.z) + 2.0, home.z + 6.0))
+
+
+## C: a la boca de la siguiente cueva con galerías; V: a su caverna final
+## (si no tiene, a la última pieza).
+func _visit_cave(player: Node3D, deep: bool) -> void:
+	var caves: Array[Dictionary] = []
+	for site: Dictionary in _main.land.sites():
+		if site["type"] == "cueva" and site.has("net"):
+			caves.append(site)
+	if caves.is_empty():
+		return
+	if not deep:
+		_cave_index = (_cave_index + 1) % caves.size()
+	var site: Dictionary = caves[_cave_index]
+	var basis := Basis(Vector3.UP, float(site["rot"]))
+	var at: Vector3 = site["pos"] + basis * Vector3(0, 0, float(site["r"]) + 6.0)
+	var ground: float = _main.surface_height(at.x, at.z) + 1.0
+	if deep:
+		var pieces: Array = site["net"]["pieces"]
+		var last: Dictionary = pieces[pieces.size() - 1]
+		var hall: PackedFloat32Array = last["hall"]
+		var spot: Vector2 = Vector2(hall[0], hall[2]) if not hall.is_empty() else last["from"]
+		at = site["pos"] + Vector3(spot.x, 0, spot.y)
+		ground = float(site["pos"].y) + (hall[1] if not hall.is_empty() else float(last["y"])) + 1.0
+	player.teleport_to(Vector3(at.x, ground, at.z))
+	Game.message.emit("Cueva %d de %d (%s)%s" % [_cave_index + 1, caves.size(), site["kind"], ": caverna" if deep else ""])
 
 
 ## Los seis restos de nave, a 45 m (variante a) y 70 m (variante b) al norte de
