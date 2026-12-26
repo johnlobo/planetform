@@ -439,6 +439,10 @@ var _autosave_timer := 0.0
 ## Calidad de las sombras: índice de SHADOW_NAMES. Por defecto, bajas; en el
 ## navegador, apagadas (una base grande baja de 60 a unos 36 FPS con ellas).
 var shadow_quality := 0 if OS.has_feature("web") else 1
+## Cálculo del terreno y de las galerías de las cuevas en hilos de fondo, para que
+## cargar un trozo no frene el juego. Se puede apagar si da problemas; en el
+## navegador no hay hilos.
+var threaded_loading := not OS.has_feature("web")
 var _skip_next_load := false
 # true tras empezar una nueva partida, para no volver a la pantalla de título.
 var skip_title := false
@@ -463,14 +467,26 @@ func load_settings() -> void:
 	var config := ConfigFile.new()
 	if config.load(SETTINGS_PATH) == OK:
 		shadow_quality = clampi(int(config.get_value("video", "sombras", shadow_quality)), 0, SHADOW_NAMES.size() - 1)
+		threaded_loading = bool(config.get_value("video", "hilos", threaded_loading)) and not OS.has_feature("web")
 
 
 func set_shadow_quality(value: int) -> void:
 	shadow_quality = posmod(value, SHADOW_NAMES.size())
+	_save_settings()
+	settings_changed.emit()
+
+
+func set_threaded_loading(on: bool) -> void:
+	threaded_loading = on and not OS.has_feature("web")
+	_save_settings()
+	settings_changed.emit()
+
+
+func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("video", "sombras", shadow_quality)
+	config.set_value("video", "hilos", threaded_loading)
 	config.save(SETTINGS_PATH)
-	settings_changed.emit()
 
 
 func _process(delta: float) -> void:

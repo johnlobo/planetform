@@ -126,6 +126,9 @@ func _setup_materials() -> void:
 func _ready() -> void:
 	# Con --tour (ver scripts/tour.gd) se juega siempre una partida nueva y no se guarda.
 	var touring := Tour.requested()
+	# Para comparar con el sistema anterior: --no-threads apaga la carga en segundo plano.
+	if "--no-threads" in OS.get_cmdline_user_args():
+		Game.threaded_loading = false
 	if touring:
 		Game.no_save = true
 		Game.skip_title = true

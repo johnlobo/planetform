@@ -10,6 +10,7 @@ var _continue_button: Button
 var _new_button: Button
 var _quit_button: Button
 var _shadow_button: Button
+var _threads_button: Button
 var _box: VBoxContainer
 # true en la pantalla de título; false en el menú de pausa.
 var _is_title := false
@@ -54,6 +55,9 @@ func _ready() -> void:
 	_continue_button = _button(_on_continue_pressed)
 	_new_button = _button(_on_new_pressed)
 	_shadow_button = _button(_on_shadows_pressed)
+	_threads_button = _button(_on_threads_pressed)
+	# En el navegador no hay hilos de fondo.
+	_threads_button.visible = not OS.has_feature("web")
 	_quit_button = _button(_on_quit_pressed)
 	_quit_button.text = "Salir"
 	# En el navegador no se puede cerrar la pestaña desde el juego.
@@ -103,6 +107,12 @@ func _on_shadows_pressed() -> void:
 
 func _update_shadow_text() -> void:
 	_shadow_button.text = Game.SHADOW_NAMES[Game.shadow_quality]
+	_threads_button.text = "Carga en segundo plano: " + ("sí" if Game.threaded_loading else "no")
+
+
+func _on_threads_pressed() -> void:
+	Game.set_threaded_loading(not Game.threaded_loading)
+	_update_shadow_text()
 
 
 func _open() -> void:

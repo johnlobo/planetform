@@ -868,7 +868,15 @@ static func _emit(st: Dictionary, a: Vector3, b: Vector3, c: Vector3, toward: Ve
 ## Nodo con la malla, la colisión y las luces de las salas. Va en la capa 2,
 ## sin sol ni luna: solo lo alumbran sus luces y la linterna.
 static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
-	var net: Dictionary = st["net"]
+	var root := finish_mesh(st, root_position)
+	finish_collision(st, root)
+	finish_extras(st, root)
+	return root
+
+
+## Primera parte de finish: el nodo con la malla. Las tres partes se pueden
+## hacer en fotogramas distintos.
+static func finish_mesh(st: Dictionary, root_position: Vector3) -> Node3D:
 	var pal: Dictionary = st["pal"]
 	var root := Node3D.new()
 	root.position = root_position
@@ -884,7 +892,6 @@ static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
 	arrays[Mesh.ARRAY_COLOR] = st["colors"]
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, rock_material)
-	var faces: PackedVector3Array = (st["tris"] as PackedVector3Array).duplicate()
 	if (st["glow_tris"] as PackedVector3Array).size() > 0:
 		var glow_arrays := []
 		glow_arrays.resize(Mesh.ARRAY_MAX)
@@ -899,13 +906,20 @@ static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
 		glow_material.emission_energy_multiplier = 1.0
 		glow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mesh.surface_set_material(1, glow_material)
-		faces.append_array(st["glow_tris"])
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.layers = 2
 	instance.visibility_range_end = 90.0
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(instance)
+	return root
+
+
+## Segunda parte: la colisión.
+static func finish_collision(st: Dictionary, root: Node3D) -> void:
+	var faces: PackedVector3Array = (st["tris"] as PackedVector3Array).duplicate()
+	if (st["glow_tris"] as PackedVector3Array).size() > 0:
+		faces.append_array(st["glow_tris"])
 	var body := StaticBody3D.new()
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
@@ -914,6 +928,12 @@ static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
 	collision.shape = shape
 	body.add_child(collision)
 	root.add_child(body)
+
+
+## Tercera parte: la rampa del pozo y las luces.
+static func finish_extras(st: Dictionary, root: Node3D) -> void:
+	var net: Dictionary = st["net"]
+	var pal: Dictionary = st["pal"]
 	_add_lip_ramp(net, pal, root)
 	# Una luz sin sombras por sala y caverna, del color de la clase y solo para la capa 2.
 	for hall: PackedFloat32Array in net["halls"]:
@@ -925,7 +945,6 @@ static func finish(st: Dictionary, root_position: Vector3) -> Node3D:
 		light.shadow_enabled = false
 		light.position = Vector3(hall[0], hall[1] + hall[4] * 0.5, hall[2])
 		root.add_child(light)
-	return root
 
 
 ## Rampa entre el borde del terreno que queda junto al pozo y el suelo de la

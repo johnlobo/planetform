@@ -98,6 +98,18 @@ func _init() -> void:
 	s.resize(C_COUNT + F_COUNT)
 
 
+## Copia que comparte las rejillas ya horneadas (solo se leen) pero tiene su
+## propio "s": cada hilo de fondo necesita la suya, porque sample() la escribe.
+func fork() -> RefCounted:
+	ensure()
+	var copy = get_script().new()
+	copy._coarse = _coarse
+	copy._fine = _fine
+	copy._near_fine = _near_fine
+	copy._baked = true
+	return copy
+
+
 func ensure() -> void:
 	if not _baked:
 		bake()

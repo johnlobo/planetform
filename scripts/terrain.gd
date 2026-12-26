@@ -36,6 +36,10 @@ const COLLAPSE_RANGE := 260.0
 const CAVE_NET_STEPS := 18
 const CAVE_STEP_US := 6000 # lo que se dedica en cada paso a la malla de las galerías
 const LOAD_STEPS := 13 + CAVE_NET_STEPS
+# Con hilos de fondo (Game.threaded_loading) el cálculo de la malla de cada trozo
+# y de las galerías de cada cueva va a WorkerThreadPool; el hilo principal solo
+# crea la malla, la colisión y los nodos. Como mucho a la vez, estos trabajos.
+const MAX_JOBS_CAP := 4
 const HEIGHT := 6.0
 const START_AREA := 160.0
 # Montañas: empiezan a MOUNTAIN_START metros del centro y crecen hasta MOUNTAIN_FULL.
@@ -247,6 +251,12 @@ var _sites := {}
 # Lo que más tardó cada clase de paso de preparación (ms, con un decaimiento
 # lento): _pump lo usa para no empezar un paso que no cabe en el presupuesto.
 var _step_cost := {}
+# Trabajos de fondo sin recoger (id de tarea -> true) y los que ya no hacen falta
+# pero hay que esperar para liberarlos. WorkerThreadPool pide esperar cada tarea.
+var _tasks := {}
+var _orphans := []
+# Sube cada vez que se excava: un trabajo hecho con las alturas de antes no vale.
+var _dig_version := 0
 # Pasos hechos desde la última vez que se pidieron, para el registro de tirones
 # (scripts/jank_log.gd): [etiqueta, trozo, ms].
 var _step_log := []
@@ -318,8 +328,8 @@ func build(around: Vector3) -> void:
 
 ## Altura del terreno en un vértice de la malla: la del ruido, salvo donde se
 ## ha excavado para construir (Game.digs).
-func height_at(x: float, z: float, weights: Variant = null) -> float:
-	var h := _carve(x, z, _noise_height(x, z, weights))
+func height_at(x: float, z: float, weights: Variant = null, lay: Layout = null) -> float:
+	var h := _carve(x, z, _noise_height(x, z, weights, lay), lay)
 	if not Game.digs.is_empty():
 		var key := _vertex(x, z)
 		# Solo en los vértices: entre ellos manda el ruido (pendientes).
@@ -339,6 +349,10 @@ static func _vertex(x: float, z: float) -> Vector2i:
 ## que cambian. Se bajan también los vértices a menos de STEP del borde para
 ## que ningún triángulo asome dentro.
 func dig(xform: Transform3D, size: Vector2, level: float) -> void:
+	# Los hilos de fondo leen Game.digs: se espera a que acaben antes de cambiarlo,
+	# y lo que calcularon hasta ahora no vale (ver _dig_version).
+	_wait_jobs()
+	_dig_version += 1
 	var half := size / 2.0 + Vector2(STEP, STEP)
 	var reach := half.length()
 	var c := xform.origin
@@ -384,7 +398,7 @@ func _rebuild_ground(key: Vector2i) -> void:
 	if chunk["stage"] < 6:
 		# Si la malla detallada va a medias, lleva las alturas de antes: se empieza de nuevo.
 		chunk["stage"] = 0
-		chunk["work"] = {}
+		_drop_work(chunk)
 		return
 	var built := _chunk_mesh(center, STEP)
 	(chunk["detail"].get_child(0) as MeshInstance3D).mesh = built[0]
@@ -410,17 +424,18 @@ func _rebuild_block(block: Dictionary) -> void:
 	block["dirty"] = false
 
 
-func _noise_height(x: float, z: float, weights: Variant = null) -> float:
-	var h := _base_height(x, z)
+func _noise_height(x: float, z: float, weights: Variant = null, lay: Layout = null) -> float:
+	var map: Layout = lay if lay != null else layout
+	var h := _base_height(x, z, map)
 	var d := Vector2(x, z).length()
 	if d <= MOUNTAIN_START:
 		return h
 	if d >= BIOME_START:
-		var basalt: float = (weights if weights != null else _biome_weights(x, z))[3]
+		var basalt: float = (weights if weights != null else _biome_weights(x, z, map))[3]
 		if basalt > 0.0:
 			h += basalt * PLATEAU_HEIGHT * smoothstep(PLATEAU_FROM, PLATEAU_TO, _plateau.get_noise_2d(x, z))
 	# Valles de los ríos, lago y salar (aplanan) y cauces (excavan).
-	var l := layout.s
+	var l := map.s
 	var at := Layout.C_COUNT
 	if l[at + Layout.F_FLAT] > 0.0:
 		h = lerpf(h, l[at + Layout.F_FLAT_L], l[at + Layout.F_FLAT])
@@ -431,14 +446,15 @@ func _noise_height(x: float, z: float, weights: Variant = null) -> float:
 
 ## Pesos de los biomas en un punto, [polvo, óxido, hielo, basalto], que suman 1.
 ## Cerca del centro todo es llanura de polvo.
-func _biome_weights(x: float, z: float) -> Array:
+func _biome_weights(x: float, z: float, lay: Layout = null) -> Array:
 	var far := smoothstep(BIOME_START, BIOME_FULL, Vector2(x, z).length())
 	if far <= 0.0:
 		return [1.0, 0.0, 0.0, 0.0]
-	layout.sample(x, z)
-	var rust: float = layout.s[Layout.C_RUST] * far
-	var ice: float = layout.s[Layout.C_ICE] * far
-	var basalt: float = layout.s[Layout.C_BASALT] * far
+	var map: Layout = lay if lay != null else layout
+	map.sample(x, z)
+	var rust: float = map.s[Layout.C_RUST] * far
+	var ice: float = map.s[Layout.C_ICE] * far
+	var basalt: float = map.s[Layout.C_BASALT] * far
 	return [1.0 - rust - basalt - ice, rust, ice, basalt]
 
 
@@ -490,17 +506,18 @@ func biome_map(size: int) -> Image:
 
 ## Altura sin biomas ni sitios: ruido de detalle más el mapa maestro (cordilleras,
 ## volcán, cuenca, polo). Hasta MOUNTAIN_START del centro es solo el ruido.
-func _base_height(x: float, z: float) -> float:
+func _base_height(x: float, z: float, lay: Layout = null) -> float:
 	var h := noise.get_noise_2d(x, z) * HEIGHT
 	var wild := smoothstep(MOUNTAIN_START, MOUNTAIN_FULL, Vector2(x, z).length())
 	if Vector2(x, z).length() <= MOUNTAIN_START:
 		return h
-	layout.sample(x, z)
+	var map: Layout = lay if lay != null else layout
+	map.sample(x, z)
 	var hills := (_hills.get_noise_2d(x, z) * 0.5 + 0.5) * HILL_HEIGHT
 	# Junto al borde siempre hay montañas, que hacen de muro.
 	var edge := smoothstep(WORLD_SIZE / 2.0 - EDGE_WALL, WORLD_SIZE / 2.0 - 10.0, maxf(absf(x), absf(z)))
-	var peak := maxf(layout.s[Layout.C_PEAK], edge * MOUNTAIN_HEIGHT)
-	h += wild * hills + layout.s[Layout.C_ADD] + edge * EDGE_HEIGHT
+	var peak := maxf(map.s[Layout.C_PEAK], edge * MOUNTAIN_HEIGHT)
+	h += wild * hills + map.s[Layout.C_ADD] + edge * EDGE_HEIGHT
 	if peak > 0.0:
 		var ridge := clampf((_ridges.get_noise_2d(x, z) + 0.8) / 1.8, 0.0, 1.0)
 		h += peak * (0.3 + 0.7 * pow(ridge, 1.5))
@@ -584,7 +601,7 @@ func _collapse(block: Dictionary, key: Vector2i) -> bool:
 			if chunk.is_empty():
 				continue
 			chunk["stage"] = 0
-			chunk["work"] = {}
+			_drop_work(chunk)
 			if chunk["far"] != null:
 				chunk["far"].queue_free()
 				chunk["far"] = null
@@ -594,30 +611,40 @@ func _collapse(block: Dictionary, key: Vector2i) -> bool:
 ## Hace trabajo de la cola sin pasar de budget_ms milisegundos. Antes de cada
 ## paso se mira cuánto suele tardar (_step_cost): si no cabe en lo que queda del
 ## presupuesto se deja para el siguiente fotograma. Siempre se hace al menos uno
-## por llamada, para que la cola avance. Con INF vacía la cola entera.
+## por llamada, para que la cola avance. Un paso que espera a un trabajo de fondo
+## no se hace: se sigue con el siguiente de la cola. Con INF se vacía la cola
+## entera, esperando a los trabajos de fondo si hace falta.
 func _pump(budget_ms: float) -> void:
+	_reap()
+	var block := is_inf(budget_ms)
 	var start := Time.get_ticks_usec()
 	var done := false
-	while not _queue.is_empty():
+	var at := 0
+	while at < _queue.size():
 		var spent := (Time.get_ticks_usec() - start) / 1000.0
-		var task: Array = _queue[0]
+		var task: Array = _queue[at]
 		var label := _task_label(task)
 		if spent > budget_ms or (done and spent + float(_step_cost.get(label, 0.0)) > budget_ms):
 			return
 		var t := Time.get_ticks_usec()
+		var ran := true
+		var finished := false
 		if task[0] == "expand":
 			_expand_step(task[1])
-			if _blocks[task[1]]["ready"]:
-				_queue.pop_front()
+			finished = _blocks[task[1]]["ready"]
 		else:
-			_load_step(task[1])
-			if _chunks[task[1]]["stage"] >= LOAD_STEPS:
-				_queue.pop_front()
+			ran = _load_step(task[1], block)
+			finished = _chunks[task[1]]["stage"] >= LOAD_STEPS
+		if not ran:
+			at += 1
+			continue
 		var ms := (Time.get_ticks_usec() - t) / 1000.0
 		_step_cost[label] = maxf(ms, float(_step_cost.get(label, 0.0)) * 0.9)
 		if _step_log.size() < 256: # sin registro de tirones no se vacía
 			_step_log.append([label, task[1], ms])
 		done = true
+		if finished:
+			_queue.remove_at(at)
 
 
 ## Clase de un paso de la cola, para saber cuánto suele tardar: "expand", o el
@@ -633,6 +660,11 @@ func _task_label(task: Array) -> String:
 	if site.is_empty():
 		return "paso %d" % (10 if stage == 10 else 11)
 	return "paso %s %d" % [String(site["type"]) + ("_big" if site.get("big", false) else ""), mini(stage, 13)]
+
+
+## Lo que más tardó cada clase de paso (ms), para el resumen del recorrido.
+func step_costs() -> Dictionary:
+	return _step_cost.duplicate()
 
 
 ## Pasos de preparación hechos desde la última llamada ([etiqueta, trozo, ms]).
@@ -676,12 +708,14 @@ func _rect_distance(c: Vector3, half: float, pos: Vector3) -> float:
 ## Prepara un trozo de golpe (al empezar y al teletransportarse).
 func _load(key: Vector2i) -> void:
 	while _chunks[key]["stage"] < LOAD_STEPS:
-		_load_step(key)
+		_load_step(key, true)
 
 
 ## Un paso de la preparación de un trozo. Cada uno es corto para repartir el
 ## trabajo en varios fotogramas; entre pasos el trozo no se ve.
-func _load_step(key: Vector2i) -> void:
+## Con "block" espera a los trabajos de fondo; sin él, si el paso depende de uno
+## que no ha acabado no hace nada. Devuelve false si no se pudo hacer el paso.
+func _load_step(key: Vector2i, block := false) -> bool:
 	var chunk: Dictionary = _chunks[key]
 	var center: Vector3 = chunk["center"]
 	var work: Dictionary = chunk["work"]
@@ -689,20 +723,46 @@ func _load_step(key: Vector2i) -> void:
 	var cells := int(CHUNK / STEP)
 	match int(chunk["stage"]):
 		0:
-			work["mesh"] = _mesh_start(center, STEP, CHUNK)
+			if Game.threaded_loading:
+				if not _start_jobs(chunk, block):
+					return false
+			else:
+				work["mesh"] = _mesh_start(center, STEP, CHUNK)
+				_mesh_heights(work["mesh"], cells / 2)
 			chunk["load_ms"] = 0.0
-			_mesh_heights(work["mesh"], cells / 2)
 		1:
-			_mesh_heights(work["mesh"], cells + 1)
+			if work.has("job"):
+				var job: Dictionary = work["job"]
+				if not _job_done(job, block):
+					return false
+				work.erase("job")
+				_release(job)
+				if job["version"] != _dig_version:
+					# Se ha excavado mientras se calculaba: se empieza de nuevo.
+					_drop_work(chunk)
+					chunk["stage"] = 0
+					chunk["work"] = {}
+					return true
+				work["built"] = job["res"]["built"]
+			elif work.has("mesh"):
+				_mesh_heights(work["mesh"], cells + 1)
 		2:
-			_mesh_rows(work["mesh"], cells / 3)
+			if work.has("mesh"):
+				_mesh_rows(work["mesh"], cells / 3)
 		3:
-			_mesh_rows(work["mesh"], cells * 2 / 3)
+			if work.has("mesh"):
+				_mesh_rows(work["mesh"], cells * 2 / 3)
 		4:
-			_mesh_rows(work["mesh"], cells)
+			if work.has("mesh"):
+				_mesh_rows(work["mesh"], cells)
 		5:
-			var built := _mesh_finish(work["mesh"])
-			work.erase("mesh")
+			var built: Array
+			if work.has("built"):
+				built = [_arrays_mesh(work["built"][0]), work["built"][1]]
+				work.erase("built")
+			else:
+				built = _mesh_finish(work["mesh"])
+				work.erase("mesh")
 			work["faces"] = built[1]
 			var detail := Node3D.new()
 			detail.position = center
@@ -743,14 +803,16 @@ func _load_step(key: Vector2i) -> void:
 				_place_resources(chunk, chunk["detail"], center, work["rng"])
 				_avoid = {}
 		10:
-			_build_site(chunk, chunk["detail"], key, work, 0)
+			_build_site(chunk, chunk["detail"], key, work, 0, block)
 		11:
-			_build_site(chunk, chunk["detail"], key, work, 1)
+			_build_site(chunk, chunk["detail"], key, work, 1, block)
 		12:
-			_build_site(chunk, chunk["detail"], key, work, 2)
+			if not _build_site(chunk, chunk["detail"], key, work, 2, block):
+				return false
 		_:
 			# Galerías de la cueva, a trozos; en el último paso se acaban sí o sí.
-			_build_site(chunk, chunk["detail"], key, work, int(chunk["stage"]) - 10)
+			if not _build_site(chunk, chunk["detail"], key, work, int(chunk["stage"]) - 10, block):
+				return false
 			if chunk["stage"] >= LOAD_STEPS - 1:
 				work.clear()
 	chunk["stage"] += 1
@@ -759,6 +821,122 @@ func _load_step(key: Vector2i) -> void:
 		loaded_chunks += 1
 		last_chunk_ms = chunk["load_ms"]
 		_show(key, _rect_distance(center, CHUNK / 2.0, _last_pos))
+	return true
+
+
+## Cuántos trabajos de fondo a la vez: dejan libres un par de núcleos para el
+## dibujo y el juego.
+func _max_jobs() -> int:
+	return clampi(OS.get_processor_count() - 2, 1, MAX_JOBS_CAP)
+
+
+## Cuántos trabajos de fondo siguen calculando.
+func _busy_jobs() -> int:
+	var busy := 0
+	for id in _tasks:
+		if not WorkerThreadPool.is_task_completed(id):
+			busy += 1
+	return busy
+
+
+## Empieza el cálculo del trozo (y de las galerías de su cueva) en hilos de
+## fondo. Con "block" lo hace ahora mismo en este hilo. false si ya hay
+## demasiados trabajos en marcha.
+func _start_jobs(chunk: Dictionary, block: bool) -> bool:
+	if not block and _busy_jobs() >= _max_jobs():
+		return false
+	var work: Dictionary = chunk["work"]
+	var res := {}
+	work["job"] = _spawn(_job_chunk.bind(res, chunk["center"]), res, block)
+	var site: Dictionary = chunk["site"]
+	if not site.is_empty() and String(site["type"]) == "cueva" and site.has("net"):
+		var pos: Vector3 = site["pos"]
+		var net_res := {}
+		var pal := Sites.palette(String(site["kind"]))
+		var seed_value := hash([roundi(pos.x), roundi(pos.z), "malla"])
+		work["net_job"] = _spawn(_job_net.bind(net_res, site["net"], pal, seed_value), net_res, block)
+		work["net_threaded"] = true
+	if block:
+		# Ya está hecho: el paso siguiente lo recoge sin esperar.
+		work["built"] = res["built"]
+		work.erase("job")
+	return true
+
+
+## Lanza "call" en un hilo de fondo (o lo hace ya con "block"). Devuelve el
+## trabajo: {"id" (-1 si ya está hecho), "res" (donde deja el resultado), "version"}.
+func _spawn(call: Callable, res: Dictionary, block: bool) -> Dictionary:
+	if block:
+		call.call()
+		return {"id": -1, "res": res, "version": _dig_version}
+	var id := WorkerThreadPool.add_task(call, false, "terreno")
+	_tasks[id] = true
+	return {"id": id, "res": res, "version": _dig_version}
+
+
+## true si el trabajo ha acabado; con "block" espera a que acabe.
+func _job_done(job: Dictionary, block: bool) -> bool:
+	var id: int = job["id"]
+	if id < 0:
+		return true
+	if block:
+		while not WorkerThreadPool.is_task_completed(id):
+			OS.delay_usec(200)
+	return WorkerThreadPool.is_task_completed(id)
+
+
+## Libera un trabajo acabado (WorkerThreadPool pide esperar a cada tarea).
+func _release(job: Dictionary) -> void:
+	var id: int = job["id"]
+	if id >= 0:
+		WorkerThreadPool.wait_for_task_completion(id)
+		_tasks.erase(id)
+
+
+## Deja de hacer falta el trabajo de un trozo (se descarta o se rehace).
+func _drop_work(chunk: Dictionary) -> void:
+	var work: Dictionary = chunk["work"]
+	for name in ["job", "net_job"]:
+		if work.has(name) and int(work[name]["id"]) >= 0:
+			_orphans.append(work[name]["id"])
+	chunk["work"] = {}
+
+
+## Libera los trabajos descartados que ya han acabado.
+func _reap() -> void:
+	var i := 0
+	while i < _orphans.size():
+		var id: int = _orphans[i]
+		if WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+			_tasks.erase(id)
+			_orphans.remove_at(i)
+		else:
+			i += 1
+
+
+## Espera a que acaben todos los trabajos en marcha (antes de tocar lo que leen).
+func _wait_jobs() -> void:
+	for id in _tasks:
+		while not WorkerThreadPool.is_task_completed(id):
+			OS.delay_usec(200)
+
+
+## Cálculo de la malla de un trozo, en un hilo de fondo: solo toca datos. Cada
+## hilo usa su propia copia del mapa maestro, que guarda el último punto leído.
+func _job_chunk(res: Dictionary, center: Vector3) -> void:
+	var st := _mesh_start(center, STEP, CHUNK, layout.fork())
+	_mesh_heights(st, st["cells"] + 1)
+	_mesh_rows(st, st["cells"])
+	res["built"] = _mesh_arrays(st)
+
+
+## Cálculo del campo y los triángulos de las galerías de una cueva, en un hilo de fondo.
+func _job_net(res: Dictionary, net: Dictionary, pal: Dictionary, seed_value: int) -> void:
+	var state := CaveKit.begin(net, pal, seed_value)
+	while not CaveKit.step(state, 1000000):
+		pass
+	res["state"] = state
 
 
 func _is_start(center: Vector3) -> bool:
@@ -960,7 +1138,7 @@ func _flat(x: float, z: float, radius: float, flat: float) -> bool:
 ## Altura del terreno con lo que cambia el sitio recóndito del trozo: la
 ## cueva excava su suelo y un pasillo hasta la boca; el cráter hunde el
 ## centro y levanta un borde.
-func _carve(x: float, z: float, h: float) -> float:
+func _carve(x: float, z: float, h: float, lay: Layout = null) -> float:
 	var site: Dictionary = _sites.get(_chunk_key(x, z), {})
 	if site.is_empty():
 		return h
@@ -997,7 +1175,7 @@ func _carve(x: float, z: float, h: float) -> float:
 			# el terreno al final, así no tiene escalones.
 			if local.z > 0.0:
 				var end := Vector3(pos.x, 0.0, pos.z) + Basis(Vector3.UP, float(site["rot"])) * Vector3(0, 0, r + RAMP_LENGTH)
-				var end_y := clampf(_noise_height(end.x, end.z), pos.y - RAMP_LENGTH * RAMP_SLOPE, pos.y)
+				var end_y := clampf(_noise_height(end.x, end.z, null, lay), pos.y - RAMP_LENGTH * RAMP_SLOPE, pos.y)
 				var ramp := lerpf(pos.y, end_y, clampf((local.z - r) / RAMP_LENGTH, 0.0, 1.0))
 				var weight := front * (1.0 - smoothstep(r + RAMP_LENGTH - 3.0, r + RAMP_LENGTH + 2.0, local.z))
 				return lerpf(h, ramp, weight)
@@ -1032,23 +1210,22 @@ func _carve(x: float, z: float, h: float) -> float:
 ## caro de un trozo y se hacen en dos pasos (part 0 y 1) para no pasar del
 ## presupuesto de un fotograma, y la nave principal en tres (0, 1 y 2); el
 ## resto de sitios se hace entero en el 0.
-func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int) -> void:
+func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Dictionary, part: int, block := false) -> bool:
 	var site: Dictionary = chunk["site"]
 	if site.is_empty():
-		return
+		return true
 	var kind := String(site["type"])
 	var big: bool = kind == "nave" and site.get("big", false)
 	if part >= 1 and kind != "cueva" and kind != "nave":
-		return
+		return true
 	if part >= 2 and not big and kind != "cueva":
-		return
+		return true
 	# La nave principal acaba en el paso 2; los pasos de galerías (3 en adelante)
 	# no son suyos y ya no tiene el estado de la preparación.
 	if part >= 3 and kind == "nave":
-		return
+		return true
 	if kind == "cueva" and part >= 2:
-		_build_cave_net(chunk, detail, site, work, part >= LOAD_STEPS - 10 - 1)
-		return
+		return _build_cave_net(chunk, detail, site, work, part >= LOAD_STEPS - 10 - 1, block)
 	var id := "%s_%d_%d" % [kind, key.x, key.y]
 	if part == 0:
 		var first := RandomNumberGenerator.new()
@@ -1060,42 +1237,69 @@ func _build_site(chunk: Dictionary, detail: Node3D, key: Vector2i, work: Diction
 		"cueva":
 			if part == 0:
 				work["site_state"] = Sites.cave_shell(world, site, chunk["center"], id, _boulder_mesh, rng)
-				return
+				return true
 			node = Sites.cave_contents(work["site_state"])
 		"nave":
 			if big:
 				if part == 0:
 					work["site_state"] = ShipKit.begin(world, site["pos"], site["rot"], chunk["center"], id, rng)
-					return
+					return true
 				if part == 1:
 					ShipKit.middle(work["site_state"])
-					return
+					return true
 				node = ShipKit.finish(work["site_state"])
 			elif part == 0:
 				work["site_state"] = WreckKit.begin(world, int(site.get("wreck", 0)), site["pos"], site["rot"], chunk["center"], id, rng)
-				return
+				return true
 			else:
 				node = WreckKit.finish(work["site_state"], int(site.get("wreck", 0)))
 		"crater":
 			node = Sites.crater(world, site["pos"], site["rot"], chunk["center"], _boulder_mesh, rng)
 	work.erase("site_state")
 	detail.add_child(node)
+	return true
 
 
-## Un paso de las galerías de la cueva del trozo: saca la malla a trozos y,
-## cuando está, la pone en el trozo. Con "finish" no se deja para luego.
-func _build_cave_net(chunk: Dictionary, detail: Node3D, site: Dictionary, work: Dictionary, finish: bool) -> void:
+## Un paso de las galerías de la cueva del trozo. Con hilos de fondo, la malla
+## ya se calcula aparte desde el primer paso: aquí se espera a que acabe y se
+## crean en pasos distintos la malla, la colisión y las luces. Sin ellos, saca
+## la malla a trozos y, cuando está, la pone en el trozo. Con "finish" no se
+## deja para luego. false si hay que esperar a un trabajo de fondo.
+func _build_cave_net(chunk: Dictionary, detail: Node3D, site: Dictionary, work: Dictionary, finish: bool, block: bool) -> bool:
 	if not site.has("net") or work.get("net_done", false):
-		return
+		return true
+	var pos: Vector3 = site["pos"]
+	if work.has("net_threaded"):
+		if not work.has("net_state"):
+			var job: Dictionary = work["net_job"]
+			if not _job_done(job, block):
+				return false
+			work.erase("net_job")
+			_release(job)
+			work["net_state"] = job["res"]["state"]
+			return true
+		var state: Dictionary = work["net_state"]
+		if not work.has("net_root"):
+			work["net_root"] = CaveKit.finish_mesh(state, pos - chunk["center"])
+		elif not work.get("net_collision", false):
+			CaveKit.finish_collision(state, work["net_root"])
+			work["net_collision"] = true
+		else:
+			CaveKit.finish_extras(state, work["net_root"])
+			detail.add_child(work["net_root"])
+			work.erase("net_root")
+			work.erase("net_state")
+			work["net_done"] = true
+		return true
 	if not work.has("net_state"):
-		var pos: Vector3 = site["pos"]
 		work["net_state"] = CaveKit.begin(site["net"], Sites.palette(String(site["kind"])), hash([roundi(pos.x), roundi(pos.z), "malla"]))
 	var state: Dictionary = work["net_state"]
 	if not CaveKit.step(state, 1000000 if finish else CAVE_STEP_US):
-		return
-	detail.add_child(CaveKit.finish(state, site["pos"] - chunk["center"]))
+		return true
+	detail.add_child(CaveKit.finish(state, pos - chunk["center"]))
 	work.erase("net_state")
 	work["net_done"] = true
+	return true
 
 
 ## Prepara ya los trozos que se ven desde pos, sin repartirlo en fotogramas.
@@ -1189,7 +1393,7 @@ func _unload(key: Vector2i) -> void:
 	chunk["shape"] = null
 	chunk["trees"] = null
 	chunk["stage"] = 0
-	chunk["work"] = {}
+	_drop_work(chunk)
 
 
 ## Malla de un cuadrado de "size" metros con vértices cada "step" metros, en
@@ -1203,7 +1407,7 @@ func _chunk_mesh(center: Vector3, step: float, size := CHUNK) -> Array:
 
 ## Prepara la malla. Después hay que llamar a _mesh_heights, _mesh_rows y
 ## _mesh_finish, que se pueden repartir en varios fotogramas.
-func _mesh_start(center: Vector3, step: float, size: float) -> Dictionary:
+func _mesh_start(center: Vector3, step: float, size: float, lay: Layout = null) -> Dictionary:
 	var cells := int(size / step)
 	var x0 := center.x - size / 2.0
 	var z0 := center.z - size / 2.0
@@ -1236,7 +1440,7 @@ func _mesh_start(center: Vector3, step: float, size: float) -> Dictionary:
 			var area := Rect2(from, Vector2.ZERO).expand(to).grow(5.0)
 			pit = {"net": net, "origin": Vector2((site["pos"] as Vector3).x, (site["pos"] as Vector3).z), "area": area}
 	return {"center": center, "step": step, "size": size, "cells": cells, "heights": heights, "weights": weights,
-		"verts": verts, "normals": normals, "colors": colors, "uvs": uvs, "uvs2": uvs2, "n": 0, "row": 0, "hrow": 0, "pit": pit}
+		"verts": verts, "normals": normals, "colors": colors, "uvs": uvs, "uvs2": uvs2, "n": 0, "row": 0, "hrow": 0, "pit": pit, "lay": lay}
 
 
 ## Calcula las alturas y los pesos de bioma de las filas de vértices que faltan
@@ -1250,14 +1454,15 @@ func _mesh_heights(st: Dictionary, until: int) -> void:
 	var width := cells + 1
 	var heights: PackedFloat32Array = st["heights"]
 	var weights: PackedFloat32Array = st["weights"]
+	var lay: Layout = st["lay"]
 	for i in range(st["hrow"], until):
 		for j in width:
 			var x: float = x0 + i * step
 			var z: float = z0 + j * step
 			# Los pesos se calculan una vez por vértice y sirven para la altura y el color.
-			var w := _biome_weights(x, z)
+			var w := _biome_weights(x, z, lay)
 			var at := i * width + j
-			heights[at] = height_at(x, z, w)
+			heights[at] = height_at(x, z, w, lay)
 			for k in 4:
 				weights[at * 4 + k] = w[k]
 	st["hrow"] = until
@@ -1303,6 +1508,20 @@ func _mesh_rows(st: Dictionary, until: int) -> void:
 
 ## Cierra la malla: faldón y superficie. Devuelve [malla, triángulos para la colisión].
 func _mesh_finish(st: Dictionary) -> Array:
+	var built := _mesh_arrays(st)
+	return [_arrays_mesh(built[0]), built[1]]
+
+
+## Crea la malla con los arreglos de _mesh_arrays (solo en el hilo principal).
+func _arrays_mesh(arrays: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Faldón y arreglos de la malla, sin crear nada del motor: se puede hacer en un
+## hilo de fondo. Devuelve [arreglos, triángulos para la colisión].
+func _mesh_arrays(st: Dictionary) -> Array:
 	var cells: int = st["cells"]
 	var step: float = st["step"]
 	var half: float = st["size"] / 2.0
@@ -1360,9 +1579,7 @@ func _mesh_finish(st: Dictionary) -> Array:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = uvs2
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return [mesh, faces]
+	return [arrays, faces]
 
 
 ## Escribe el triángulo en la posición n de las listas y devuelve la siguiente.
