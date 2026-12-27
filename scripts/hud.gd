@@ -92,6 +92,9 @@ var journal_panel: PanelContainer
 var journal_list: VBoxContainer
 var recording_panel: PanelContainer
 var recording_text: RichTextLabel
+var text_panel: PanelContainer
+var text_title: Label
+var text_body: RichTextLabel
 var mode_labels := {}
 var icons: Icons
 # Panel abierto ahora (el menú o la taquilla), o null.
@@ -229,6 +232,8 @@ func _ready() -> void:
 	Game.ship_log_requested.connect(_on_ship_log_requested)
 	Game.recording_requested.connect(_on_recording_requested)
 	Game.mission_changed.connect(_on_mission_changed)
+	Game.text_requested.connect(_on_text_requested)
+	Game.epilogue_requested.connect(_on_epilogue_requested)
 	_on_tool_changed(Game.tool_mode)
 	if Game.pending_notice != "":
 		_show_message(Game.pending_notice)
@@ -254,7 +259,7 @@ func _input(event: InputEvent) -> void:
 				or (event.is_action_pressed("map") and _open_panel == map_panel) \
 				or (event.is_action_pressed("inventory") and _open_panel == inventory_panel) \
 				or (event.is_action_pressed("journal") and _open_panel == journal_panel) \
-				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel, log_panel, recording_panel] or is_fabricator)) \
+				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel, log_panel, recording_panel, text_panel] or is_fabricator)) \
 				or (event.is_action_pressed("tool_construir") and _open_panel == menu_panel and not is_fabricator) or right_click:
 			_close_panel()
 			get_viewport().set_input_as_handled()
@@ -328,7 +333,7 @@ func _process_body(delta: float) -> void:
 			planet_label.text += "\nPlano de %s: %d / %d" % [String(Game.RECIPES[id]["name"]).to_lower(), Game.fragments[id], Game.RECIPES[id]["unlock"]["fragments"]]
 	if message_timer > 0.0:
 		message_timer -= delta
-		if message_timer <= 0.0 and not Game.finished:
+		if message_timer <= 0.0 and not (Game.finished and not Game.plaque_placed):
 			message_label.text = ""
 
 
@@ -1348,6 +1353,8 @@ func _refresh_map() -> void:
 	for id in Terrain.BIOME_NAMES:
 		text += "[color=#%s]■[/color] %s\n" % [Terrain.BIOME_MAP_COLORS[id].to_html(false), Terrain.BIOME_NAMES[id]]
 	text += "\nSitios visitados: %d\n● cueva  ■ nave  ○ cráter\n▲ tú  ▪ base" % Game.visited_sites.size()
+	if Missions.LOG_COUNT in Game.logs_heard:
+		text += "\n◎ refugio de la tripulación"
 	if Game.ship_log_read:
 		text += "\n\nRestos de la estela marcados por la bitácora."
 
@@ -1368,12 +1375,18 @@ func _draw_map_marks() -> void:
 	for site in land.sites():
 		# Con la bitácora leída se ven también los restos de la estela.
 		var known: bool = String(site["id"]) in Game.visited_sites or (Game.ship_log_read and site["type"] == "nave" and site["kind"] == "resto")
+		# La última grabación marca el refugio de la tripulación.
+		var is_refuge: bool = site.get("refuge", false)
+		known = known or (is_refuge and Missions.LOG_COUNT in Game.logs_heard)
 		if not known:
 			continue
 		var at := _map_point(site["pos"].x, site["pos"].z)
 		var color: Color = SITE_MARKS[site["type"]]
 		match String(site["type"]):
 			"cueva":
+				if is_refuge:
+					map_marks.draw_arc(at, 9.0, 0.0, TAU, 20, outline, 4.0)
+					map_marks.draw_arc(at, 9.0, 0.0, TAU, 20, Color(1.0, 0.85, 0.3), 2.0)
 				map_marks.draw_circle(at, 5.0, outline)
 				map_marks.draw_circle(at, 3.5, color)
 			"nave":
@@ -1418,6 +1431,15 @@ func _build_journal_panels() -> void:
 	recording_text.fit_content = true
 	recording_text.custom_minimum_size.x = 520
 	rec[1].add_child(recording_text)
+	# Panel de texto suelto: la consola del refugio y el epílogo.
+	var txt := _panel("")
+	text_panel = txt[0]
+	text_title = txt[2]
+	text_body = RichTextLabel.new()
+	text_body.bbcode_enabled = true
+	text_body.fit_content = true
+	text_body.custom_minimum_size.x = 560
+	txt[1].add_child(text_body)
 
 
 func _on_recording_requested(number: int) -> void:
@@ -1430,6 +1452,21 @@ func _on_recording_requested(number: int) -> void:
 	if not number in Game.logs_heard:
 		Game.hear_log(number)
 		_show_message("Grabación %d de %d escuchada." % [mini(Game.logs_heard.size(), Missions.LOG_COUNT), Missions.LOG_COUNT])
+
+
+func _on_text_requested(title: String, text: String) -> void:
+	if get_tree().paused or Game.dead:
+		return
+	text_title.text = title
+	text_body.text = text
+	_show_panel(text_panel)
+
+
+func _on_epilogue_requested() -> void:
+	_on_text_requested("Epílogo (E o Esc para seguir jugando)",
+			"[color=#ffd9a0]Dejas la placa junto a la escotilla.[/color]\nInés Valdés, Tomás Okafor, Lena Varga y Rafael Ibarra.\n\n"
+			+ "Arriba, el aire ya se puede respirar y el hielo baja en ríos hasta el lago. La misión de la Alba está cumplida, aunque ellos no llegaran a verla.\n\n"
+			+ "El planeta es habitable. Puedes seguir construyendo y explorando todo lo que quieras.")
 
 
 func _on_mission_changed() -> void:

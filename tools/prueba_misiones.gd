@@ -46,10 +46,19 @@ func _process(delta):
 		G.hear_log(n)
 	print("logs -> ", G.mission)
 	G.vehicles.append({"kind": "rover"}); G.check_missions(); print("rover -> ", G.mission)
+	print("target refuge: ", G.mission_target())
+	for id in G.site_info:
+		if G.site_info[id].get("refuge", false):
+			G.visit_site(id)
+	G.check_missions(); print("refugio visitado -> ", G.mission)
+	G.inventory["circuito"] = 1; G.inventory["placa"] = 1
+	print("reparar: ", G.repair_hatch(), " -> ", G.mission)
+	G.read_final_message(); print("mensaje -> ", G.mission)
 	G.stage = 2; G.check_missions(); print("stage2 -> ", G.mission)
 	G.machine_counts["musgo"] = 1; G.machine_counts["cultivo"] = 1; G.machine_counts["compresor"] = 1
 	G.stage = 3; G.machine_counts["arbol"] = 5; G.machine_counts["torre"] = 1; G.check_missions(); print("... -> ", G.mission)
-	G.stage = 4; G.check_missions(); print("final -> ", G.mission, " cur empty ", G.current_mission().is_empty())
+	G.stage = 4; G.check_missions(); print("habitable -> ", G.mission)
+	G.place_plaque(); print("placa -> ", G.mission, " cur empty ", G.current_mission().is_empty())
 	# secundarias
 	print("side done before zones: ", G.side_done)
 	var WL = load("res://scripts/world_layout.gd")

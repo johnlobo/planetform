@@ -12,6 +12,7 @@ extends RefCounted
 ##   {"doors": n}           puertas colocadas
 ##   {"site": {"type", "kind"}, "n"}  sitios visitados de ese tipo (y clase)
 ##   {"flag": nombre}       una variable booleana de Game
+##   {"refuge": true}       se ha visitado el refugio de la tripulación
 ##   {"logs": n}            grabaciones de los restos oídas
 ##   {"stage": n}           etapa de terraformación alcanzada
 ##   {"vehicle": id}        se tiene ese vehículo
@@ -56,16 +57,25 @@ const MAIN := [
 		"cond": {"site": {"type": "nave", "kind": "principal"}, "n": 1}, "target": "ship"},
 	{"id": "2.2", "act": "La estela", "title": "Lee la bitácora del puente",
 		"text": "En el puente de la nave hay una consola con la bitácora. Dice qué le pasó a la tripulación y dónde buscarla.",
-		"cond": {"flag": "ship_log_read"}, "target": "ship"},
+		"cond": {"flag": "ship_log_read"}},
 	{"id": "2.3", "act": "La estela", "title": "Reúne 3 fragmentos y construye el enlace satelital",
 		"text": "Los fragmentos del plano están en las cajas de suministros de los restos y las cuevas. El enlace da acceso al mapa por satélite (M).",
 		"cond": {"machine": "antena", "n": 1}},
 	{"id": "2.4", "act": "La estela", "title": "Escucha las grabaciones de los restos",
-		"text": "La tripulación dejó una grabadora en cada resto de la estela, desde la nave hasta el salar. Con E se oyen.",
+		"text": "La tripulación dejó una grabadora en cada resto de la estela, desde la nave hasta el salar. Con E se oyen; la última marca el refugio en el mapa por satélite.",
 		"cond": {"logs": LOG_COUNT}, "target": "log"},
 	{"id": "3.1", "act": "El refugio", "title": "Fabrica un róver",
-		"text": "El rastro de la tripulación sigue lejos de la base. Un róver ahorra mucho camino (hace falta la Primera neblina).",
+		"text": "El refugio queda lejos de la base, hacia el volcán. Un róver ahorra mucho camino (hace falta la Primera neblina).",
 		"cond": {"vehicle": "rover"}},
+	{"id": "3.2", "act": "El refugio", "title": "Llega al refugio del tubo de lava",
+		"text": "La grabación 6 marcó en el mapa por satélite (M) el tubo de lava donde se refugiaron, en las faldas del volcán. La entrada mira cuesta abajo: hay que rodear la loma.",
+		"cond": {"refuge": true}, "target": "refuge"},
+	{"id": "3.3", "act": "El refugio", "title": "Repara la escotilla (1 circuito y 1 placa)",
+		"text": "Al fondo de las galerías, la caverna está cerrada con una escotilla hecha de chapa de la nave. Llévale un circuito y una placa de aleación y pulsa E.",
+		"cond": {"flag": "hatch_open"}},
+	{"id": "3.4", "act": "El refugio", "title": "Escucha el último mensaje de la tripulación",
+		"text": "Dentro de la caverna hay cuatro cápsulas de hibernación y una consola con un mensaje grabado.",
+		"cond": {"flag": "final_heard"}},
 	{"id": "4.1", "act": "Terminar su misión", "title": "Llega al Deshielo (50 %)",
 		"text": "La misión de la Alba era hacer habitable el planeta. Sube el índice de terraformación hasta el Deshielo.",
 		"cond": {"stage": 2}},
@@ -87,6 +97,9 @@ const MAIN := [
 	{"id": "4.7", "act": "Terminar su misión", "title": "Llega a Habitable (100 %)",
 		"text": "Un último esfuerzo y el planeta será habitable.",
 		"cond": {"stage": 4}},
+	{"id": "4.8", "act": "Terminar su misión", "title": "Vuelve al refugio y deja una placa con sus nombres",
+		"text": "El planeta ya es habitable: la misión de la Alba está cumplida. Deja junto a la escotilla una placa con sus nombres, como pidió la capitana.",
+		"cond": {"flag": "plaque_placed"}, "target": "refuge"},
 ]
 
 ## Secundarias de exploración: visibles desde el principio y en cualquier orden.
@@ -220,6 +233,8 @@ static func is_met(cond: Dictionary) -> bool:
 		return bool(Game.get(cond["flag"]))
 	if cond.has("stage"):
 		return Game.stage >= int(cond["stage"])
+	if cond.has("refuge"):
+		return Game.refuge_visited()
 	if cond.has("vehicle"):
 		for v in Game.vehicles:
 			if v.get("kind", "") == cond["vehicle"]:

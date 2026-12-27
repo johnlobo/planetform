@@ -1010,6 +1010,28 @@ func _assign_nets() -> void:
 		id += 1
 		if not net.is_empty():
 			site["net"] = net
+	_mark_refuge()
+
+
+## El refugio de la tripulación: el tubo de lava con galerías (y caverna al fondo)
+## más cercano al salar. Sale siempre igual; no toca nada de lo demás.
+func _mark_refuge() -> void:
+	var best = null
+	var best_dist := INF
+	for key in _sites:
+		var site: Dictionary = _sites[key]
+		if site["type"] != "cueva" or site["kind"] != "lava" or not site.has("net"):
+			continue
+		var has_cavern := false
+		for pc: Dictionary in site["net"]["pieces"]:
+			if pc["kind"] == "caverna" and not (pc["hall"] as PackedFloat32Array).is_empty():
+				has_cavern = true
+		var d := Vector2(site["pos"].x, site["pos"].z).distance_to(layout.SALT)
+		if has_cavern and d < best_dist:
+			best_dist = d
+			best = site
+	if best != null:
+		best["refuge"] = true
 
 
 ## Los 12 objetivos de resto se generan y colocan siempre igual (si se
