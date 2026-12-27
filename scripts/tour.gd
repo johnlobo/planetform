@@ -135,6 +135,13 @@ func _finish() -> void:
 	if keys.is_empty():
 		lines.append("  ninguno")
 	lines.append("")
+	var costs: Dictionary = _world.land.step_costs()
+	var names := costs.keys()
+	names.sort()
+	lines.append("Lo que más tardó cada clase de paso del terreno (ms):")
+	for name in names:
+		lines.append("  %s: %.1f" % [name, costs[name]])
+	lines.append("")
 	lines.append("Tirones apuntados en %s: %d" % [_jank.file_path(), _jank.count])
 	var text := "\n".join(lines)
 	print(text)

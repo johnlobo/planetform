@@ -4,6 +4,7 @@ extends Node3D
 ## y pinzas rojas para desmontar. Al usarla da un golpe hacia atrás y lanza
 ## un rayo corto hasta el punto al que se apunta.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const Machine := preload("res://scripts/machine.gd")
 const REST := Vector3(0.16, -0.12, -0.38) # posición en reposo, delante y a la derecha
 const LOWERED := Vector3(0.16, -0.4, -0.34) # escondida mientras cambia de cabezal
@@ -53,6 +54,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("herramienta._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	var speed := 0.0
 	if player:
 		speed = Vector2(player.velocity.x, player.velocity.z).length()

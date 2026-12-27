@@ -1,4 +1,5 @@
 extends OmniLight3D
+const JankLog := preload("res://scripts/jank_log.gd")
 ## Luz de la nave que no es fija: "flicker" parpadea (el pasillo) y "reactor"
 ## brilla azul y de vez en cuando suelta una chispa naranja.
 
@@ -15,6 +16,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("luces nave._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	_timer -= delta
 	if _timer > 0.0:
 		return

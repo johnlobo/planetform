@@ -3,6 +3,7 @@ extends Node3D
 ## nadie está recogiendo, se queda encima un rato, se lleva CARGO unidades y
 ## vuelve a dejarlas en la estación. Sin energía se queda en su plataforma.
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const ResourceNode := preload("res://scripts/resource_node.gd")
 
 const SPEED := 6.0 # metros por segundo
@@ -86,6 +87,12 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("dron._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	var powered: bool = Game.energy_ratio() > 0.0
 	var flying := _state != "docked"
 	for rotor in _rotors:

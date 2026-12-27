@@ -213,3 +213,5 @@ El mundo se genera desde código para que el prototipo sea fácil de leer y modi
 ## Medir tirones
 
 `godot --path <carpeta> -- --tour [--tour-passes=3] [--tour-speed=12]` empieza una partida nueva (no toca la guardada), recorre cápsula, cuevas, nave principal y volcán a velocidad de róver las veces que se pida, y al final escribe y muestra un resumen (`user://tour_resumen.txt`). Un parón que sale en el mismo sitio en todas las pasadas es del juego; uno que sale solo en una probablemente es de otro programa. Con `--headless --fixed-fps 60` va sin dibujar y sin esperar.
+
+Con `--no-threads` el recorrido usa la carga de antes (sin hilos de fondo), para comparar. La misma opción está en el menú de pausa («Carga en segundo plano»).

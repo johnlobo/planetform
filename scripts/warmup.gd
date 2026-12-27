@@ -99,8 +99,37 @@ static func run(world: Node3D) -> void:
 		node.visible = false
 	if flashlight != null:
 		flashlight.visible = flashlight_was
+	# Los materiales del precalentado se guardan: si nadie los usa, StandardMaterial3D
+	# libera su shader y habría que compilarlo otra vez cuando se vuelva a crear
+	# una cueva o una nave al acercarse.
+	var kept: Array = world.get_meta("warm_materials", [])
+	_keep_materials(holder, kept)
+	world.set_meta("warm_materials", kept)
 	holder.queue_free()
 	cover.queue_free()
+
+
+## Añade a "kept" los materiales de las mallas de "node" y sus hijos.
+static func _keep_materials(node: Node, kept: Array) -> void:
+	if node is MeshInstance3D:
+		var instance := node as MeshInstance3D
+		for material in [instance.material_override, instance.material_overlay]:
+			if material != null and not kept.has(material):
+				kept.append(material)
+		if instance.mesh != null:
+			for i in instance.mesh.get_surface_count():
+				var surface := instance.mesh.surface_get_material(i)
+				if surface != null and not kept.has(surface):
+					kept.append(surface)
+	elif node is MultiMeshInstance3D:
+		var multi := (node as MultiMeshInstance3D).multimesh
+		if multi != null and multi.mesh != null:
+			for i in multi.mesh.get_surface_count():
+				var surface := multi.mesh.surface_get_material(i)
+				if surface != null and not kept.has(surface):
+					kept.append(surface)
+	for child in node.get_children():
+		_keep_materials(child, kept)
 
 
 ## Cuevas, restos, nave principal y cráter delante de la cámara. Lo que se saca de deco_rng

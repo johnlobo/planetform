@@ -2,6 +2,7 @@ extends Node
 ## Efectos de sonido y ambiente generados por código al arrancar, sin
 ## archivos de audio. Se carga como autoload con el nombre "Sfx".
 
+const JankLog := preload("res://scripts/jank_log.gd")
 const MIX_RATE := 22050
 const PLAYERS := 8
 const WIND_LENGTH := 6.0 # segundos del bucle de viento
@@ -70,6 +71,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var jank_t := Time.get_ticks_usec()
+	_process_body(delta)
+	JankLog.add("Sfx._process", jank_t)
+
+
+func _process_body(delta: float) -> void:
 	# El viento va a ráfagas de duración y separación al azar para que no
 	# suene regular; de noche sopla más fuerte y con el juego en pausa se apaga.
 	var target := 0.0
