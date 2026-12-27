@@ -46,6 +46,7 @@ func _ready() -> void:
 		"alarma": _tones([440.0, 0.0, 440.0], 0.12, 0.3),
 		"muerte": _sweep(440.0, 110.0, 1.2, 0.4),
 		"etapa": _tones([392.0, 523.0, 659.0, 784.0], 0.15, 0.3),
+		"grabadora": _tones([1175.0, 0.0, 880.0, 1175.0], 0.09, 0.25),
 	}
 	for i in PLAYERS:
 		var player := AudioStreamPlayer.new()
