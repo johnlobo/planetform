@@ -8,6 +8,7 @@ extends RefCounted
 const LootCrate := preload("res://scripts/loot_crate.gd")
 const MeshMerge := preload("res://scripts/mesh_merge.gd")
 const Scrap := preload("res://scripts/scrap.gd")
+const Recorder := preload("res://scripts/recorder.gd")
 const ModelParts := preload("res://scripts/model_parts.gd")
 
 # Radio libre alrededor del centro para la chatarra suelta, según el resto.
@@ -89,6 +90,7 @@ static func begin(world: Node3D, rank: int, pos: Vector3, rot: float, center: Ve
 ## Segunda mitad: chatarra suelta, surco de arrastre y mallas fusionadas.
 static func finish(c: Ctx, rank: int) -> Node3D:
 	_scatter(c, rank)
+	_recorder(c, rank)
 	_furrow(c, c.tail)
 	MeshMerge.merge(c.solid, c.parts)
 	ModelParts.flush(c.models, c.solid)
@@ -323,6 +325,28 @@ static func _scatter(c: Ctx, rank: int) -> void:
 			body.free()
 			continue
 		c.root.add_child(body)
+
+
+## Grabadora de la tripulación junto al resto. Sin números al azar (no mueve
+## nada de lo demás): prueba un anillo de sitios y se queda con el primero libre.
+static func _recorder(c: Ctx, rank: int) -> void:
+	var recorder := Recorder.new()
+	recorder.number = SCRAPS.size() - rank
+	var radius := minf(float(CLEAR[rank]) * c.k * 0.75, 6.0)
+	var spot := Vector2(radius, 0.0)
+	for step in 24:
+		var candidate := Vector2.from_angle(step * TAU / 24.0 + 0.9) * radius
+		var free := true
+		for other: Vector2 in c.crates:
+			if other.distance_to(candidate) < 2.2:
+				free = false
+		if free:
+			spot = candidate
+			break
+	recorder.position = Vector3(spot.x, _ground(c, spot.x, spot.y), spot.y)
+	recorder.rotation.y = 0.8
+	c.root.add_child(recorder)
+	c.crates.append(spot)
 
 
 static func _scrap_mesh(body: Node3D, xf: Transform3D, size: Vector3, mat: Material) -> void:

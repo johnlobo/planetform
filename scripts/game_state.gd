@@ -19,11 +19,15 @@ signal driving_changed(driving: bool)
 signal crate_opened(text: String)
 signal research_requested
 signal ship_log_requested
+signal recording_requested(number: int)
+signal journal_requested
+signal mission_changed
 signal unlocks_changed
 signal map_requested
 signal settings_changed
 
 const JankLog := preload("res://scripts/jank_log.gd")
+const Missions := preload("res://scripts/missions.gd")
 const RESOURCE_NAMES := {
 	"hierro": "Hierro",
 	"silicio": "Silicio",
@@ -320,6 +324,7 @@ const SAVE_PATH := "user://partida.json"
 const SETTINGS_PATH := "user://ajustes.cfg"
 const SHADOW_NAMES := ["Sin sombras", "Sombras bajas", "Sombras altas"]
 const AUTOSAVE_TIME := 15.0
+const FIN_MISSION := "fin"
 
 var inventory := {"hierro": 0, "silicio": 0, "hielo": 0, "cobre": 0, "agua": 0, "semillas": 0, "botella": 0,
 		"racion": 0, "verdura": 0, "guiso": 0, "sal": 0,
@@ -364,6 +369,22 @@ var ship_log_read := false
 var world_seed := -1
 ## Sitios recónditos que el jugador ha visitado (los ids de Terrain.sites()).
 var visited_sites: Array = []
+## Misión principal activa: su id en Missions.MAIN, "" si aún no se ha mirado
+## (la primera) o FIN_MISSION si ya se han cumplido todas.
+var mission := ""
+## Grabaciones de los restos ya oídas (su número, 1 a 6).
+var logs_heard: Array = []
+## Secundarias cumplidas y, de ellas, las que aún tienen la recompensa sin recoger.
+var side_done: Array = []
+var rewards_pending: Array = []
+## Metros recorridos en róver.
+var rover_m := 0.0
+## Los sitios del mapa por id: {"type", "kind", "pos"}. Los pone main al cargar el terreno.
+var site_info := {}
+## Dónde está el jugador (se actualiza cada medio segundo), para las zonas de las misiones.
+var player_pos := Vector3.ZERO
+## Opción: la línea de objetivo en pantalla.
+var show_objective := true
 ## Bioma en el que está el jugador y cuánto frío extra hace de noche en él.
 var biome := "polvo"
 var cold_factor := 1.0
@@ -469,6 +490,7 @@ func load_settings() -> void:
 	if config.load(SETTINGS_PATH) == OK:
 		shadow_quality = clampi(int(config.get_value("video", "sombras", shadow_quality)), 0, SHADOW_NAMES.size() - 1)
 		threaded_loading = bool(config.get_value("video", "hilos", threaded_loading)) and not OS.has_feature("web")
+		show_objective = bool(config.get_value("juego", "objetivo", show_objective))
 
 
 func set_shadow_quality(value: int) -> void:
@@ -483,10 +505,17 @@ func set_threaded_loading(on: bool) -> void:
 	settings_changed.emit()
 
 
+func set_show_objective(on: bool) -> void:
+	show_objective = on
+	_save_settings()
+	settings_changed.emit()
+
+
 func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.set_value("video", "sombras", shadow_quality)
 	config.set_value("video", "hilos", threaded_loading)
+	config.set_value("juego", "objetivo", show_objective)
 	config.save(SETTINGS_PATH)
 
 
@@ -1024,22 +1053,28 @@ func open_crate(id: String) -> void:
 	opened_crates.append(id)
 	Sfx.play("craftear")
 	if fragment:
-		var blueprint: String = missing[randi() % missing.size()]
-		fragments[blueprint] = int(fragments.get(blueprint, 0)) + 1
-		var need := int(RECIPES[blueprint]["unlock"]["fragments"])
-		var text := "Fragmento de plano: %s (%d / %d)" % [RECIPES[blueprint]["name"], fragments[blueprint], need]
-		crate_opened.emit(text)
-		message.emit(text)
-		if int(fragments[blueprint]) >= need:
-			unlocked.append(blueprint)
-			Sfx.play("etapa")
-			_announce(blueprint)
+		crate_opened.emit(_add_fragment(missing[randi() % missing.size()]))
 	else:
 		inventory["chip"] = int(inventory.get("chip", 0)) + 1
 		crate_opened.emit("+1 chip de datos")
 		message.emit("+1 chip de datos: gástalos en un terminal de investigación.")
 	inventory_changed.emit()
 	unlocks_changed.emit()
+
+
+## Suma un fragmento del plano, avisa y lo desbloquea si es el último. Devuelve el aviso.
+func _add_fragment(blueprint: String) -> String:
+	fragments[blueprint] = int(fragments.get(blueprint, 0)) + 1
+	var need := int(RECIPES[blueprint]["unlock"]["fragments"])
+	var text := "Fragmento de plano: %s (%d / %d)" % [RECIPES[blueprint]["name"], fragments[blueprint], need]
+	message.emit(text)
+	if int(fragments[blueprint]) >= need:
+		unlocked.append(blueprint)
+		Sfx.play("etapa")
+		_announce(blueprint)
+	inventory_changed.emit()
+	unlocks_changed.emit()
+	return text
 
 
 ## Desbloquea lo que pide un índice de terraformación ya alcanzado.
@@ -1079,6 +1114,131 @@ func visit_site(id: String) -> bool:
 		return false
 	visited_sites.append(id)
 	return true
+
+
+## Sitios visitados del tipo (y la clase, si no va vacía) dados.
+func visited_count(type: String, kind := "") -> int:
+	var count := 0
+	for id in visited_sites:
+		var info: Dictionary = site_info.get(id, {})
+		if info.is_empty() or info["type"] != type:
+			continue
+		if kind == "" or info["kind"] == kind:
+			count += 1
+	return count
+
+
+## Cuántos sitios de ese tipo (y clase) hay en el mapa.
+func site_total(type: String, kind := "") -> int:
+	var count := 0
+	for id in site_info:
+		if site_info[id]["type"] == type and (kind == "" or site_info[id]["kind"] == kind):
+			count += 1
+	return count
+
+
+# --- Misiones --------------------------------------------------------------
+
+## La misión principal activa (diccionario de Missions.MAIN) o {} si ya no queda ninguna.
+func current_mission() -> Dictionary:
+	if mission == FIN_MISSION:
+		return {}
+	var i := maxi(0, Missions.main_index(mission))
+	return Missions.MAIN[i]
+
+
+## Dónde apunta la marca en pantalla para la misión activa, o null si no apunta a nada.
+func mission_target():
+	var m := current_mission()
+	match String(m.get("target", "")):
+		"ship":
+			for id in site_info:
+				if site_info[id]["type"] == "nave" and site_info[id]["kind"] == "principal":
+					return site_info[id]["pos"]
+		"log":
+			# La grabadora sin oír más cercana a donde está el jugador.
+			var best = null
+			var best_dist := INF
+			for id in site_info:
+				var info: Dictionary = site_info[id]
+				if info["type"] != "nave" or info["kind"] != "resto" or int(info.get("log", 0)) in logs_heard:
+					continue
+				var d: float = Vector2(info["pos"].x - player_pos.x, info["pos"].z - player_pos.z).length()
+				if d < best_dist:
+					best_dist = d
+					best = info["pos"]
+			return best
+	return null
+
+
+## Mira si se cumple la misión activa (y las que vengan ya hechas) y las
+## secundarias. "silent" no avisa: se usa al cargar una partida.
+func check_missions(silent := false) -> void:
+	if in_title or dead:
+		return
+	var changed := false
+	var first := true
+	while true:
+		var m := current_mission()
+		if m.is_empty() or not Missions.is_met(m["cond"]):
+			break
+		var index := Missions.main_index(m["id"])
+		mission = Missions.MAIN[index + 1]["id"] if index + 1 < Missions.MAIN.size() else FIN_MISSION
+		changed = true
+		# Si el jugador ya había hecho lo que pide la siguiente, solo se avisa de la primera.
+		if first and not silent:
+			message.emit("Misión cumplida: %s" % m["title"])
+			Sfx.play("etapa")
+		first = false
+	var rewarded := false
+	for s in Missions.SIDE:
+		if s["id"] in side_done or not Missions.is_met(s["cond"]):
+			continue
+		side_done.append(s["id"])
+		rewards_pending.append(s["id"])
+		changed = true
+		rewarded = true
+		if not silent:
+			message.emit("Misión cumplida: %s. «%s» Recompensa lista en el diario (J)." % [s["title"], s["note"]])
+			Sfx.play("etapa")
+	if silent and rewarded:
+		message.emit("Tienes recompensas por recoger en el diario (J).")
+	if changed:
+		mission_changed.emit()
+
+
+## Recoge la recompensa de una secundaria cumplida. Devuelve false si no cabe.
+func claim_reward(id: String) -> bool:
+	if not id in rewards_pending:
+		return false
+	var reward: Dictionary = Missions.side_mission(id)["reward"]
+	var items := reward.duplicate()
+	var fragment := int(items.get("fragmento", 0)) > 0
+	var blueprints := missing_blueprints()
+	# Sin planos por reunir, el fragmento se cambia por un chip de datos.
+	if fragment:
+		items.erase("fragmento")
+		if blueprints.is_empty():
+			items["chip"] = int(items.get("chip", 0)) + 1
+	if slots_missing(items) > 0:
+		message.emit(FULL_MESSAGE)
+		return false
+	rewards_pending.erase(id)
+	for res in items:
+		add_item(res, int(items[res]))
+	if fragment and not blueprints.is_empty():
+		_add_fragment(blueprints[randi() % blueprints.size()])
+	Sfx.play("craftear")
+	message.emit("Recompensa recogida: %s" % Missions.reward_text(reward))
+	mission_changed.emit()
+	return true
+
+
+## Anota que se ha oído una grabadora (1 a 6).
+func hear_log(number: int) -> void:
+	if not number in logs_heard:
+		logs_heard.append(number)
+		check_missions()
 
 
 ## Enciende o apaga la linterna, si se tiene.
@@ -1375,6 +1535,11 @@ func save_game() -> void:
 		"opened_crates": opened_crates,
 		"salvaged": salvaged,
 		"ship_log_read": ship_log_read,
+		"mission": mission,
+		"logs_heard": logs_heard,
+		"side_done": side_done,
+		"rewards_pending": rewards_pending,
+		"rover_m": rover_m,
 		"world_seed": world_seed,
 		"visited_sites": visited_sites,
 		"oxygen": oxygen,
@@ -1481,6 +1646,14 @@ func load_game() -> bool:
 	for id in data.get("salvaged", []):
 		salvaged.append(String(id))
 	ship_log_read = bool(data.get("ship_log_read", false))
+	mission = String(data.get("mission", ""))
+	for n in data.get("logs_heard", []):
+		logs_heard.append(int(n))
+	for id in data.get("side_done", []):
+		side_done.append(String(id))
+	for id in data.get("rewards_pending", []):
+		rewards_pending.append(String(id))
+	rover_m = float(data.get("rover_m", 0.0))
 	# Las partidas de antes del mapa por satélite tienen el mapa fijo (semilla 0).
 	world_seed = int(data.get("world_seed", 0))
 	for id in data.get("visited_sites", []):
@@ -1560,6 +1733,11 @@ func _reset_state() -> void:
 	opened_crates = []
 	salvaged = []
 	ship_log_read = false
+	mission = ""
+	logs_heard = []
+	side_done = []
+	rewards_pending = []
+	rover_m = 0.0
 	world_seed = -1
 	visited_sites = []
 	biome = "polvo"
@@ -1624,6 +1802,7 @@ func _setup_input() -> void:
 	_add_key("interact", [KEY_E])
 	_add_key("flashlight", [KEY_L])
 	_add_key("map", [KEY_M])
+	_add_key("journal", [KEY_J])
 	_add_key("tool_recoger", [KEY_1])
 	_add_key("tool_construir", [KEY_2])
 	_add_key("tool_desmontar", [KEY_3])

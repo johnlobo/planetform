@@ -18,6 +18,7 @@ const Terrain := preload("res://scripts/terrain.gd")
 const Rover := preload("res://scripts/rover.gd")
 const Capsule := preload("res://scripts/capsule.gd")
 const Warmup := preload("res://scripts/warmup.gd")
+const Missions := preload("res://scripts/missions.gd")
 
 const WORLD_SIZE := Terrain.WORLD_SIZE
 # Depósitos de la zona del principio; el resto del mapa tiene los suyos por trozos.
@@ -182,6 +183,7 @@ func _ready() -> void:
 	Game.stage_changed.connect(_on_stage_reached)
 	if loaded:
 		_on_stage_changed(Game.stage)
+	_register_sites()
 	# Dibuja una vez cada material y luz detrás de una pantalla de carga, para
 	# que los shaders no se compilen con tirones durante la partida.
 	await Warmup.run(self)
@@ -269,6 +271,20 @@ func _process_body(delta: float) -> void:
 		rivers.set_width(lerpf(Rivers.MIN_WIDTH, 1.0, _thaw(100.0)))
 
 
+## Da a Game el tipo, la clase y el sitio de cada lugar recóndito (para las misiones)
+## y pone al día las misiones que una partida ya empezada cumple de antes.
+func _register_sites() -> void:
+	Game.site_info = {}
+	for site in land.sites():
+		var info := {"type": site["type"], "kind": site["kind"], "pos": site["pos"]}
+		# Número de la grabadora de cada resto: 1 el más cercano a la nave, 6 el del salar.
+		if site["type"] == "nave" and site["kind"] == "resto":
+			info["log"] = Missions.LOG_COUNT - int(site.get("wreck", 0))
+		Game.site_info[String(site["id"])] = info
+	Game.player_pos = player.global_position
+	Game.check_missions(true)
+
+
 ## Anota el bioma en el que está el jugador y los sitios recónditos que ve cerca.
 func _update_location() -> void:
 	var jank_t := Time.get_ticks_usec()
@@ -287,6 +303,8 @@ func _update_location_body() -> void:
 		var at: Vector3 = site["pos"]
 		if Vector2(pos.x - at.x, pos.z - at.z).length() < SITE_VISIT_RANGE:
 			Game.visit_site(String(site["id"]))
+	Game.player_pos = pos
+	Game.check_missions()
 
 
 ## Progreso del Deshielo según el índice: 0 al empezar, 1 en el índice dado.

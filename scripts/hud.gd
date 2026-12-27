@@ -6,6 +6,7 @@ const JankLog := preload("res://scripts/jank_log.gd")
 const Icons := preload("res://scripts/icons.gd")
 const Machine := preload("res://scripts/machine.gd")
 const Terrain := preload("res://scripts/terrain.gd")
+const Missions := preload("res://scripts/missions.gd")
 
 const MESSAGE_TIME := 4.0
 const ICON_SIZE := 56
@@ -85,6 +86,12 @@ var map_marks: Control
 var map_info: RichTextLabel
 var _map_texture: ImageTexture
 var crosshair: Label
+var objective_label: Label
+var marker: Control
+var journal_panel: PanelContainer
+var journal_list: VBoxContainer
+var recording_panel: PanelContainer
+var recording_text: RichTextLabel
 var mode_labels := {}
 var icons: Icons
 # Panel abierto ahora (el menú o la taquilla), o null.
@@ -110,6 +117,17 @@ func _ready() -> void:
 	crosshair = _label(Control.PRESET_CENTER, Vector2(-4, -12))
 	crosshair.text = "+"
 
+	objective_label = _label(Control.PRESET_TOP_LEFT, Vector2(16, 16))
+	objective_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.5))
+	# Se ajusta en dos líneas para no llegar a los avisos del centro.
+	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	objective_label.custom_minimum_size.x = 340
+	marker = Control.new()
+	marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	marker.draw.connect(_draw_marker)
+	add_child(marker)
+
 	hint_label = _label(Control.PRESET_CENTER, Vector2(-160, 28))
 	hint_label.custom_minimum_size.x = 320
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -123,7 +141,7 @@ func _ready() -> void:
 	help.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	help.offset_left = 16
 	help.offset_bottom = -16
-	help.text = "WASD mover · Espacio saltar · Clic usar herramienta (mantén para minar) · 1 2 3 o rueda cambiar modo\nE usar (fabricador, almacén, cama…) o subir al róver · I inventario · L linterna · R girar · Esc cerrar o pausa"
+	help.text = "WASD mover · Espacio saltar · Clic usar herramienta (mantén para minar) · 1 2 3 o rueda cambiar modo\nE usar (fabricador, almacén, cama…) o subir al róver · I inventario · J diario · L linterna · R girar · Esc cerrar o pausa"
 
 	_build_mode_bar()
 
@@ -191,6 +209,7 @@ func _ready() -> void:
 	_build_research_panel()
 	_build_log_panel()
 	_build_map_panel()
+	_build_journal_panels()
 	_build_death_screen()
 	icons = Icons.new()
 	add_child(icons)
@@ -208,6 +227,8 @@ func _ready() -> void:
 	Game.locker_requested.connect(_on_locker_requested)
 	Game.research_requested.connect(_on_research_requested)
 	Game.ship_log_requested.connect(_on_ship_log_requested)
+	Game.recording_requested.connect(_on_recording_requested)
+	Game.mission_changed.connect(_on_mission_changed)
 	_on_tool_changed(Game.tool_mode)
 	if Game.pending_notice != "":
 		_show_message(Game.pending_notice)
@@ -232,7 +253,8 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause") \
 				or (event.is_action_pressed("map") and _open_panel == map_panel) \
 				or (event.is_action_pressed("inventory") and _open_panel == inventory_panel) \
-				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel, log_panel] or is_fabricator)) \
+				or (event.is_action_pressed("journal") and _open_panel == journal_panel) \
+				or (event.is_action_pressed("interact") and (_open_panel in [locker_panel, research_panel, log_panel, recording_panel] or is_fabricator)) \
 				or (event.is_action_pressed("tool_construir") and _open_panel == menu_panel and not is_fabricator) or right_click:
 			_close_panel()
 			get_viewport().set_input_as_handled()
@@ -241,6 +263,9 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("map") and not get_tree().paused and not Game.placing:
 		_on_map_requested()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("journal") and not get_tree().paused and not Game.placing:
+		_show_panel(journal_panel)
 		get_viewport().set_input_as_handled()
 
 
@@ -283,6 +308,8 @@ func _process_body(delta: float) -> void:
 	jetpack_bar.visible = Game.has_jetpack
 	jetpack_bar.value = Game.jetpack_fuel
 	hint_label.text = "" if Game.ui_open else Game.hint
+	objective_label.text = _objective_text()
+	marker.queue_redraw()
 	if _open_panel == menu_panel and _menu_mode == "fabricate":
 		_update_fabrication_bar(delta)
 	if _open_panel == locker_panel and not is_instance_valid(_locker):
@@ -862,6 +889,8 @@ func _refresh_panel() -> void:
 		_refresh_research()
 	elif _open_panel == map_panel:
 		_refresh_map()
+	elif _open_panel == journal_panel:
+		_refresh_journal()
 
 
 func _on_inventory_changed() -> void:
@@ -1368,6 +1397,166 @@ func _draw_map_marks() -> void:
 		var points := PackedVector2Array([tip, at - dir * 6.0 + side * 6.0, at - dir * 3.0, at - dir * 6.0 - side * 6.0])
 		map_marks.draw_colored_polygon(points, Color(1, 1, 1))
 		map_marks.draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), outline, 1.5)
+
+
+## Diario de misiones (J) y panel de las grabadoras de la tripulación.
+func _build_journal_panels() -> void:
+	var parts := _panel("Diario (J o Esc para cerrar)")
+	journal_panel = parts[0]
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(640, 480)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parts[1].add_child(scroll)
+	journal_list = VBoxContainer.new()
+	journal_list.custom_minimum_size.x = 620
+	journal_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(journal_list)
+	var rec := _panel("Grabadora de la tripulación (E o Esc para cerrar)")
+	recording_panel = rec[0]
+	recording_text = RichTextLabel.new()
+	recording_text.bbcode_enabled = true
+	recording_text.fit_content = true
+	recording_text.custom_minimum_size.x = 520
+	rec[1].add_child(recording_text)
+
+
+func _on_recording_requested(number: int) -> void:
+	if get_tree().paused or Game.dead:
+		return
+	var entry: Dictionary = Missions.LOGS[number - 1]
+	recording_text.text = "[color=#ffd9a0]Grabación %d de %d · %s[/color]\n\n%s" % [number, Missions.LOG_COUNT, entry["who"], entry["text"]]
+	_show_panel(recording_panel)
+	Sfx.play("grabadora")
+	if not number in Game.logs_heard:
+		Game.hear_log(number)
+		_show_message("Grabación %d de %d escuchada." % [mini(Game.logs_heard.size(), Missions.LOG_COUNT), Missions.LOG_COUNT])
+
+
+func _on_mission_changed() -> void:
+	if _open_panel == journal_panel:
+		_refresh_journal()
+
+
+## «Misión: título (2 / 6)» o "" si no hay o está oculta.
+func _objective_text() -> String:
+	var m := Game.current_mission()
+	if not Game.show_objective or m.is_empty():
+		return ""
+	var text := "Misión: %s" % m["title"]
+	var count := Missions.count_of(m["cond"])
+	if count.x >= 0 and count.y > 1:
+		text += " (%d / %d)" % [mini(count.x, count.y), count.y]
+	return text
+
+
+## Rombo sobre el sitio de la misión con la distancia; si queda fuera de la
+## pantalla o detrás, se pega al borde señalando hacia allí.
+func _draw_marker() -> void:
+	var target = Game.mission_target()
+	var camera := get_viewport().get_camera_3d()
+	if target == null or camera == null or not Game.show_objective or Game.ui_open or Game.dead:
+		return
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player == null:
+		return
+	var size := marker.size
+	var center := size / 2.0
+	var player_flat := Vector2(player.global_position.x, player.global_position.z)
+	var distance := player_flat.distance_to(Vector2(target.x, target.z))
+	# El rombo flota más alto cuanto más lejos queda el sitio, para verse sobre el relieve.
+	var above: Vector3 = target + Vector3(0, 2.0 + minf(distance * 0.05, 8.0), 0)
+	var behind := camera.is_position_behind(above)
+	var direction := camera.unproject_position(above) - center
+	if behind:
+		direction = -direction
+	if direction.length() < 1.0:
+		direction = Vector2(0, -1)
+	var half := center - Vector2(48, 48)
+	var at := center + direction
+	if behind or absf(direction.x) > half.x or absf(direction.y) > half.y:
+		at = center + direction * minf(half.x / maxf(absf(direction.x), 0.001), half.y / maxf(absf(direction.y), 0.001))
+	var diamond := PackedVector2Array([at + Vector2(0, -11), at + Vector2(8, 0), at + Vector2(0, 11), at + Vector2(-8, 0)])
+	marker.draw_colored_polygon(diamond, Color(1.0, 0.85, 0.3, 0.9))
+	marker.draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(0, 0, 0, 0.9), 2.0)
+	var meters := roundi(distance)
+	var font := ThemeDB.fallback_font
+	var label := "%d m" % meters
+	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var text_at := at + Vector2(-width / 2.0, 30)
+	marker.draw_string_outline(font, text_at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color.BLACK)
+	marker.draw_string(font, text_at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.9, 0.5))
+
+
+func _wrapped(text: String, color := Color(0.85, 0.85, 0.85)) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size.x = 600
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _refresh_journal() -> void:
+	var scroll_bar: ScrollContainer = journal_list.get_parent()
+	var keep := scroll_bar.scroll_vertical
+	for child in journal_list.get_children():
+		child.queue_free()
+	var m := Game.current_mission()
+	journal_list.add_child(_small_heading("Misión actual"))
+	if m.is_empty():
+		journal_list.add_child(_wrapped("No queda ninguna misión de la historia."))
+	else:
+		journal_list.add_child(_wrapped("%s · %s" % [m["act"], _objective_text().trim_prefix("Misión: ")], Color(1.0, 0.85, 0.5)))
+		journal_list.add_child(_wrapped(m["text"]))
+	journal_list.add_child(_small_heading("Secundarias (%d / %d)" % [Game.side_done.size(), Missions.SIDE.size()]))
+	if not Game.rewards_pending.is_empty():
+		journal_list.add_child(_inventory_button("Recoger todas las recompensas", _claim_all_rewards))
+	for s in Missions.SIDE:
+		var id: String = s["id"]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var text: Label
+		if id in Game.rewards_pending:
+			text = _wrapped("● %s\n   Premio: %s" % [s["title"], Missions.reward_text(s["reward"])], Color(1.0, 0.9, 0.5))
+			text.custom_minimum_size.x = 440
+			row.add_child(text)
+			row.add_child(_inventory_button("Recoger", func() -> void: Game.claim_reward(id)))
+		elif id in Game.side_done:
+			text = _wrapped("✓ %s" % s["title"], Color(0.6, 0.75, 0.6))
+			row.add_child(text)
+		else:
+			text = _wrapped("○ %s (%s)\n   Premio: %s" % [s["title"] + _side_count(s), s["where"], Missions.reward_text(s["reward"])])
+			row.add_child(text)
+		journal_list.add_child(row)
+	if not Game.logs_heard.is_empty():
+		journal_list.add_child(_small_heading("Grabaciones de la tripulación (%d / %d)" % [Game.logs_heard.size(), Missions.LOG_COUNT]))
+		var heard := Game.logs_heard.duplicate()
+		heard.sort()
+		for number in heard:
+			var entry: Dictionary = Missions.LOGS[number - 1]
+			journal_list.add_child(_wrapped("%d · %s" % [number, entry["who"]], Color(1.0, 0.85, 0.6)))
+			journal_list.add_child(_wrapped(entry["text"]))
+	var index := Missions.main_index(Game.mission) if Game.mission != Game.FIN_MISSION else Missions.MAIN.size()
+	if index > 0 or Game.mission == Game.FIN_MISSION:
+		journal_list.add_child(_small_heading("Historia cumplida"))
+		for i in maxi(index, 0):
+			journal_list.add_child(_wrapped("✓ %s" % Missions.MAIN[i]["title"], Color(0.6, 0.75, 0.6)))
+	# Tras reconstruir la lista se vuelve a donde estaba.
+	scroll_bar.set_deferred("scroll_vertical", keep)
+
+
+func _claim_all_rewards() -> void:
+	for id in Game.rewards_pending.duplicate():
+		if not Game.claim_reward(id):
+			break
+
+
+## " (2 / 3)" en las secundarias que se cuentan.
+func _side_count(s: Dictionary) -> String:
+	var count := Missions.count_of(s["cond"])
+	if count.x >= 0 and count.y > 1:
+		return " (%d / %d)" % [mini(count.x, count.y), count.y]
+	return ""
 
 
 func _on_locker_requested(locker: Node3D) -> void:

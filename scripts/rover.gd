@@ -247,6 +247,8 @@ func _physics_process(delta: float) -> void:
 	if _charging():
 		charge = minf(BATTERY_MAX, charge + CHARGE_RATE * Game.energy_ratio() * delta)
 	if driver:
+		# Los metros recorridos cuentan para una misión secundaria.
+		Game.rover_m += Vector2(linear_velocity.x, linear_velocity.z).length() * delta
 		var throttle := 0.0
 		var turn := 0.0
 		if not Game.ui_open and not Game.dead:
