@@ -22,6 +22,8 @@ signal ship_log_requested
 signal recording_requested(number: int)
 signal journal_requested
 signal mission_changed
+signal text_requested(title: String, text: String)
+signal epilogue_requested
 signal unlocks_changed
 signal map_requested
 signal settings_changed
@@ -325,6 +327,7 @@ const SETTINGS_PATH := "user://ajustes.cfg"
 const SHADOW_NAMES := ["Sin sombras", "Sombras bajas", "Sombras altas"]
 const AUTOSAVE_TIME := 15.0
 const FIN_MISSION := "fin"
+const FINAL_MESSAGE := "[color=#ffd9a0]Último mensaje · Capitana Inés Valdés[/color]\nGrabado antes de dormir.\n\nHemos conectado las cápsulas al calor del suelo; es lo único que tenemos. Si algo falla, no despertaremos.\n\nNuestra misión era hacer habitable este planeta. Si estás oyendo esto, quienquiera que seas: termínala por nosotros.\n\n[color=#9aa7b5]Estado de las cápsulas: apagadas hace 31 días. Último registro: pico de calor en el volcán.[/color]"
 
 var inventory := {"hierro": 0, "silicio": 0, "hielo": 0, "cobre": 0, "agua": 0, "semillas": 0, "botella": 0,
 		"racion": 0, "verdura": 0, "guiso": 0, "sal": 0,
@@ -383,6 +386,10 @@ var rover_m := 0.0
 var site_info := {}
 ## Dónde está el jugador (se actualiza cada medio segundo), para las zonas de las misiones.
 var player_pos := Vector3.ZERO
+## El refugio de la tripulación: escotilla reparada, último mensaje oído y placa colocada.
+var hatch_open := false
+var final_heard := false
+var plaque_placed := false
 ## Opción: la línea de objetivo en pantalla.
 var show_objective := true
 ## Bioma en el que está el jugador y cuánto frío extra hace de noche en él.
@@ -1155,6 +1162,10 @@ func mission_target():
 			for id in site_info:
 				if site_info[id]["type"] == "nave" and site_info[id]["kind"] == "principal":
 					return site_info[id]["pos"]
+		"refuge":
+			for id in site_info:
+				if site_info[id].get("refuge", false):
+					return site_info[id]["pos"]
 		"log":
 			# La grabadora sin oír más cercana a donde está el jugador.
 			var best = null
@@ -1232,6 +1243,50 @@ func claim_reward(id: String) -> bool:
 	message.emit("Recompensa recogida: %s" % Missions.reward_text(reward))
 	mission_changed.emit()
 	return true
+
+
+## true si el sitio visitado es el refugio de la tripulación.
+func refuge_visited() -> bool:
+	for id in visited_sites:
+		if site_info.get(id, {}).get("refuge", false):
+			return true
+	return false
+
+
+## Repara la escotilla del refugio si se tiene lo que pide. Devuelve true si se repara.
+func repair_hatch() -> bool:
+	if hatch_open:
+		return false
+	if int(inventory.get("circuito", 0)) < 1 or int(inventory.get("placa", 0)) < 1:
+		message.emit("La escotilla está sellada. Para repararla hace falta 1 circuito y 1 placa de aleación.")
+		return false
+	inventory["circuito"] = int(inventory["circuito"]) - 1
+	inventory["placa"] = int(inventory["placa"]) - 1
+	hatch_open = true
+	Sfx.play("craftear")
+	message.emit("Escotilla reparada: se abre.")
+	inventory_changed.emit()
+	check_missions()
+	return true
+
+
+## El último mensaje de la capitana, en la consola del refugio.
+func read_final_message() -> void:
+	text_requested.emit("Consola del refugio (E o Esc para cerrar)", FINAL_MESSAGE)
+	if not final_heard:
+		final_heard = true
+		check_missions()
+
+
+## Deja la placa con los nombres junto a la escotilla y abre el epílogo.
+func place_plaque() -> void:
+	if plaque_placed or stage < STAGES.size() - 1:
+		return
+	plaque_placed = true
+	Sfx.play("etapa")
+	check_missions()
+	epilogue_requested.emit()
+	save_game()
 
 
 ## Anota que se ha oído una grabadora (1 a 6).
@@ -1493,7 +1548,7 @@ func _update_stage() -> void:
 		save_game()
 		if stage == STAGES.size() - 1:
 			finished = true
-			message.emit("¡El planeta es habitable! Fin del prototipo.")
+			message.emit("¡El planeta es habitable!" + ("" if plaque_placed else " Queda una última misión: el refugio de la tripulación (J)."))
 		else:
 			message.emit("Nueva etapa: %s" % STAGES[stage]["name"])
 		Sfx.play("etapa")
@@ -1536,6 +1591,9 @@ func save_game() -> void:
 		"salvaged": salvaged,
 		"ship_log_read": ship_log_read,
 		"mission": mission,
+		"hatch_open": hatch_open,
+		"final_heard": final_heard,
+		"plaque_placed": plaque_placed,
 		"logs_heard": logs_heard,
 		"side_done": side_done,
 		"rewards_pending": rewards_pending,
@@ -1647,6 +1705,9 @@ func load_game() -> bool:
 		salvaged.append(String(id))
 	ship_log_read = bool(data.get("ship_log_read", false))
 	mission = String(data.get("mission", ""))
+	hatch_open = bool(data.get("hatch_open", false))
+	final_heard = bool(data.get("final_heard", false))
+	plaque_placed = bool(data.get("plaque_placed", false))
 	for n in data.get("logs_heard", []):
 		logs_heard.append(int(n))
 	for id in data.get("side_done", []):
@@ -1734,6 +1795,9 @@ func _reset_state() -> void:
 	salvaged = []
 	ship_log_read = false
 	mission = ""
+	hatch_open = false
+	final_heard = false
+	plaque_placed = false
 	logs_heard = []
 	side_done = []
 	rewards_pending = []

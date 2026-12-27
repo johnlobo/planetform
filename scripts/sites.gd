@@ -8,6 +8,7 @@ extends RefCounted
 
 const LootCrate := preload("res://scripts/loot_crate.gd")
 const CaveKit := preload("res://scripts/cave_kit.gd")
+const Refuge := preload("res://scripts/refuge.gd")
 const WreckKit := preload("res://scripts/wreck_kit.gd")
 const Machine := preload("res://scripts/machine.gd")
 
@@ -234,6 +235,8 @@ static func cave_contents(state: Dictionary) -> Node3D:
 	_frame_rocks(world, root, boulder, pos, basis, r, String(site.get("kind", "falda")), rng)
 	if not net.is_empty():
 		net_contents(world, root, net, id, float(site["rot"]), pal, String(site.get("kind", "falda")))
+		if site.get("refuge", false):
+			Refuge.build(root, site)
 	return root
 
 

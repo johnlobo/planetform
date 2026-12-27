@@ -276,7 +276,7 @@ func _process_body(delta: float) -> void:
 func _register_sites() -> void:
 	Game.site_info = {}
 	for site in land.sites():
-		var info := {"type": site["type"], "kind": site["kind"], "pos": site["pos"]}
+		var info := {"type": site["type"], "kind": site["kind"], "pos": site["pos"], "refuge": site.get("refuge", false)}
 		# Número de la grabadora de cada resto: 1 el más cercano a la nave, 6 el del salar.
 		if site["type"] == "nave" and site["kind"] == "resto":
 			info["log"] = Missions.LOG_COUNT - int(site.get("wreck", 0))
